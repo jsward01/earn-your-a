@@ -136,6 +136,12 @@ export interface RewardSettings {
   passingThreshold: number;
   /** Days to retake missing or failing work; 0 = retakes are off. */
   makeupWindow: number;
+  /** Which kinds of work get a retake window for a LOW grade (missing work always does while retakes are on). */
+  retakeAssignments: boolean;
+  retakeQuizzes: boolean;
+  retakeTests: boolean;
+  /** The window counts from the due date instead of from when the grade is entered. */
+  windowFromDue: boolean;
   /** A fixed amount, or a percentage of the balance when holdbackType is "percent". */
   holdback: number;
   holdbackType: HoldbackType;

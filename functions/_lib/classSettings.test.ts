@@ -5,7 +5,7 @@ import { ARCHIVE_ON_PAYOUT_WHERE } from "./assignments";
 
 const SETTINGS: FullRewardSettings = {
   assignmentReward: 5, quizReward: 10, testReward: 20, assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20,
-  penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70, makeupWindowDays: 7, holdback: 20, holdbackType: "amount",
+  penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70, makeupWindowDays: 7, retakeAssignments: true, retakeQuizzes: true, retakeTests: true, windowFromDue: false, holdback: 20, holdbackType: "amount",
   rewardType: "money", payoutSchedule: "manual",
 };
 

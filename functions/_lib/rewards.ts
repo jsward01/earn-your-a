@@ -15,6 +15,12 @@ export interface FullRewardSettings {
   passingThreshold: number;
   /** 0 = retakes are off: failing or missing work never gets a retake window. */
   makeupWindowDays: number;
+  /** Which kinds of work get a retake window for a LOW grade (missing work always does while retakes are on). */
+  retakeAssignments: boolean;
+  retakeQuizzes: boolean;
+  retakeTests: boolean;
+  /** The window counts from the due date (true) or from when the grade/missing mark is entered (false). */
+  windowFromDue: boolean;
   /** A fixed amount, or a percentage of the balance, depending on holdbackType. */
   holdback: number;
   holdbackType: HoldbackType;
@@ -36,6 +42,10 @@ interface RewardSettingsRow {
   strict_retake_window: number;
   passing_threshold: number;
   makeup_window_days: number;
+  retake_assignments: number;
+  retake_quizzes: number;
+  retake_tests: number;
+  window_from_due: number;
   holdback: number;
   holdback_type: HoldbackType;
   reward_type: FullRewardSettings["rewardType"];
@@ -54,6 +64,10 @@ const DEFAULT_SETTINGS: FullRewardSettings = {
   strictRetakeWindow: false,
   passingThreshold: 70,
   makeupWindowDays: 7,
+  retakeAssignments: true,
+  retakeQuizzes: true,
+  retakeTests: true,
+  windowFromDue: false,
   holdback: 20,
   holdbackType: "amount",
   rewardType: "money",
@@ -63,7 +77,7 @@ const DEFAULT_SETTINGS: FullRewardSettings = {
 export async function getFullRewardSettings(db: D1Database, familyId: string): Promise<FullRewardSettings> {
   const row = await db
     .prepare(
-      `SELECT assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, missing_forfeits, strict_retake_window, passing_threshold, makeup_window_days, holdback, holdback_type, reward_type, payout_schedule
+      `SELECT assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, missing_forfeits, strict_retake_window, passing_threshold, makeup_window_days, retake_assignments, retake_quizzes, retake_tests, window_from_due, holdback, holdback_type, reward_type, payout_schedule
        FROM reward_settings WHERE family_id = ?`,
     )
     .bind(familyId)
@@ -81,6 +95,10 @@ export async function getFullRewardSettings(db: D1Database, familyId: string): P
     strictRetakeWindow: !!row.strict_retake_window,
     passingThreshold: row.passing_threshold,
     makeupWindowDays: row.makeup_window_days,
+    retakeAssignments: row.retake_assignments !== 0,
+    retakeQuizzes: row.retake_quizzes !== 0,
+    retakeTests: row.retake_tests !== 0,
+    windowFromDue: !!row.window_from_due,
     holdback: row.holdback,
     holdbackType: row.holdback_type ?? "amount",
     rewardType: row.reward_type,

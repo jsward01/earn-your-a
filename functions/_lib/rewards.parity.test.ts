@@ -28,7 +28,7 @@ const RULE_SETS: [string, Rules][] = [
 ];
 
 const BASE: FullRewardSettings = {
-  assignmentReward: 3, quizReward: 10, testReward: 20, assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70, makeupWindowDays: 7,
+  assignmentReward: 3, quizReward: 10, testReward: 20, assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70, makeupWindowDays: 7, retakeAssignments: true, retakeQuizzes: true, retakeTests: true, windowFromDue: false,
   holdback: 20, holdbackType: "amount", rewardType: "money", payoutSchedule: "request",
 };
 

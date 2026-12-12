@@ -326,7 +326,31 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
           <SwitchRow label="Allow retakes" hint="Missing or failed work can be turned in or retaken for the reward."
             on={settings.makeupWindow > 0} onChange={on => update("makeupWindow", on ? DEFAULT_REWARD_SETTINGS.makeupWindow : 0)} />
           {settings.makeupWindow > 0
-            ? <NumberRow label="Retake window" hint="Time to retake missing or failed work." value={settings.makeupWindow} onChange={n => update("makeupWindow", n)} suffix="days" />
+            ? <>
+                <NumberRow label="Retake window" hint="Time to retake missing or failed work." value={settings.makeupWindow} onChange={n => update("makeupWindow", n)} suffix="days" />
+                <div>
+                  <p className="text-sm font-medium text-gray-700">Window starts</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {([[true, "On the due date"], [false, "When it's graded"]] as const).map(([fromDue, label]) => (
+                      <button key={label} type="button" onClick={() => update("windowFromDue", fromDue)} aria-pressed={settings.windowFromDue === fromDue}
+                        className={`py-2 rounded-xl text-sm font-medium border ${settings.windowFromDue === fromDue ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-gray-600 border-gray-200"}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-400 mt-1">{settings.windowFromDue
+                    ? `The ${settings.makeupWindow} days count from the due date, even if the grade is entered later. A grade entered after that has no retake.`
+                    : `The ${settings.makeupWindow} days start when the grade (or missing) is entered in the app.`}</p>
+                </div>
+                <p className="text-xs text-gray-400 font-medium pt-1">RETAKES FOR LOW GRADES</p>
+                <SwitchRow label="Assignments" hint={settings.retakeAssignments ? "A low assignment grade can be redone in the window." : "Off: a low assignment grade is final (missing assignments still get the window to turn in)."}
+                  on={settings.retakeAssignments} onChange={on => update("retakeAssignments", on)} />
+                <SwitchRow label="Quizzes" hint={settings.retakeQuizzes ? "A low quiz grade can be retaken in the window." : "Off: a low quiz grade is final."}
+                  on={settings.retakeQuizzes} onChange={on => update("retakeQuizzes", on)} />
+                <SwitchRow label="Tests" hint={settings.retakeTests ? "A low test grade can be retaken in the window." : "Off: a low test grade is final."}
+                  on={settings.retakeTests} onChange={on => update("retakeTests", on)} />
+                <p className="text-xs text-gray-400">Changes here update the retake windows of work that isn't paid out yet. Missing work always gets the window to turn it in.</p>
+              </>
             : <p className="text-xs text-gray-400">Retakes are off: a grade is final once it's entered. Retake windows that are already open keep running.</p>}
         </div>
 

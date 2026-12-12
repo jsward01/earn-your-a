@@ -40,7 +40,9 @@ export function nextMakeupState(
   grade: number | null,
   passingThreshold: number,
   makeupWindowDays: number,
-  now: Date,
+  /** The family's local calendar day ("YYYY-MM-DD", see `familyToday`). Not the UTC date: in the evening in the
+   *  Americas UTC is already tomorrow, which made 7-day windows read "8d to retake". */
+  today: string,
 ): { deadline: string | null; used: number } {
   const needsMakeup = status === "missing" || (status === "graded" && grade !== null && grade < passingThreshold);
 
@@ -54,9 +56,50 @@ export function nextMakeupState(
   if (makeupWindowDays <= 0) {
     return { deadline: null, used: 0 };
   }
-  const d = new Date(now);
-  d.setDate(d.getDate() + makeupWindowDays);
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + makeupWindowDays);
   return { deadline: d.toISOString().slice(0, 10), used: 0 };
+}
+
+export interface RetakeRules {
+  passingThreshold: number;
+  makeupWindowDays: number;
+  retakeAssignments: boolean;
+  retakeQuizzes: boolean;
+  retakeTests: boolean;
+  windowFromDue: boolean;
+}
+
+/** Does a LOW grade on this kind of work get a retake window? (Missing work always does while retakes are on.) */
+export function retakeAllowedFor(type: string, rules: RetakeRules): boolean {
+  return type === "test" ? rules.retakeTests : type === "quiz" ? rules.retakeQuizzes : rules.retakeAssignments;
+}
+
+/**
+ * The family's full retake rule, on top of `nextMakeupState`:
+ * - a reward set by hand has no window (a retake can't change it);
+ * - a low grade only gets a window for the kinds of work the parent allows;
+ * - with `windowFromDue`, the window is due date + N days, always worked out from the due date (so it may already be
+ *   over when the grade is entered: then the retake chip never shows, and a late passing retake is "Retaken too late"
+ *   when that switch is on). Otherwise it opens when the grade is entered and stays put (nextMakeupState).
+ */
+export function makeupWindowFor(
+  current: { deadline: string | null },
+  item: { type: string; status: string; grade: number | null; dueDate: string; rewardOverride: number | null },
+  rules: RetakeRules,
+  today: string,
+): { deadline: string | null; used: number } {
+  const low = item.status === "graded" && item.grade !== null && item.grade < rules.passingThreshold;
+  const passing = item.status === "graded" && item.grade !== null && item.grade >= rules.passingThreshold;
+  const needs = item.status === "missing" || (low && retakeAllowedFor(item.type, rules));
+  if (item.rewardOverride !== null || !needs) {
+    return { deadline: null, used: current.deadline && passing && item.rewardOverride === null ? 1 : 0 };
+  }
+  if (!rules.windowFromDue) {
+    return nextMakeupState(current, item.status, item.grade, rules.passingThreshold, rules.makeupWindowDays, today);
+  }
+  if (rules.makeupWindowDays <= 0) return { deadline: current.deadline, used: 0 };
+  return nextMakeupState({ deadline: null }, item.status, item.grade, rules.passingThreshold, rules.makeupWindowDays, item.dueDate);
 }
 
 /**

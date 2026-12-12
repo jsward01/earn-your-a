@@ -11,7 +11,7 @@ const RATES: FullRewardSettings = {
   testPenalty: 20,
   penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false,
   passingThreshold: 70,
-  makeupWindowDays: 7,
+  makeupWindowDays: 7, retakeAssignments: true, retakeQuizzes: true, retakeTests: true, windowFromDue: false,
   holdback: 20,
   holdbackType: "amount",
   rewardType: "money",

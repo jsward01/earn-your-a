@@ -1,4 +1,4 @@
-import { localClock } from "./emailAlerts";
+import { familyToday } from "./familyDate";
 
 /**
  * Per-family daily limits on the features that call Claude with the app's own API key. A safety net against a bug
@@ -15,8 +15,7 @@ export type AiClaim = { ok: true; release: () => Promise<void> } | { ok: false; 
 
 /** The family-local calendar day a use counts toward. */
 export async function aiUsageDay(db: D1Database, familyId: string, now: Date = new Date()): Promise<string> {
-  const row = await db.prepare("SELECT timezone FROM families WHERE id = ?").bind(familyId).first<{ timezone: string | null }>();
-  return localClock(now, row?.timezone || "America/Denver").date;
+  return familyToday(db, familyId, now);
 }
 
 /**

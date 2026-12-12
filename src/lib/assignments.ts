@@ -30,7 +30,8 @@ export function fromApiRow(row: AssignmentApiRow): Assignment {
     status: row.status,
     grade: row.grade,
     daysLeft: row.makeupDeadline ? daysUntilDate(row.makeupDeadline) : null,
-    makeupAvailable: row.makeupDeadline !== null && !row.makeupUsed,
+    // A window that's already over (it can be, when it counts from the due date) is no window.
+    makeupAvailable: row.makeupDeadline !== null && !row.makeupUsed && daysUntilDate(row.makeupDeadline) >= 0,
     recordedReward: row.recordedReward ?? null,
     payoutId: row.payoutId ?? null,
     paidAt: row.paidAt ?? null,

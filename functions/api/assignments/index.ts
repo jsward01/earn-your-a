@@ -1,6 +1,7 @@
+import { familyToday } from "../../_lib/familyDate";
 import type { Env } from "../../_lib/env";
 import { getSessionUser } from "../../_lib/session";
-import { ASSIGNMENT_SELECT, NO_MAKEUP, REWARD_HOLDS, getAssignmentRow, holdNote, isBeforeRewardsStart, nextMakeupState, nextRewardHold, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
+import { ASSIGNMENT_SELECT, NO_MAKEUP, REWARD_HOLDS, getAssignmentRow, holdNote, isBeforeRewardsStart, makeupWindowFor, nextRewardHold, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
 import { checkStudentCreate, gradeError, isIsoDate } from "../../_lib/assignmentEdits";
 import { recordHistory } from "../../_lib/history";
 import { getFullRewardSettings, syncAssignmentRewardTransaction, type RewardHold } from "../../_lib/rewards";
@@ -89,6 +90,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const historyOnly = await isBeforeRewardsStart(context.env.DB, studentId, dueDate);
   // A class the parent set to Track only: recorded and graded, never priced (changes with the class setting).
   const trackOnly = await isTrackOnlyClass(context.env.DB, studentId, subject);
+  const today = await familyToday(context.env.DB, user.familyId);
   const rewardHold = nextRewardHold({
     current: null,
     before: null,
@@ -97,9 +99,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     late: body.late,
     exempt: historyOnly || trackOnly,
     settings,
-    today: new Date().toISOString().slice(0, 10),
+    today,
   });
-  const makeup = historyOnly || trackOnly ? NO_MAKEUP : nextMakeupState({ deadline: null }, status, grade, settings.passingThreshold, settings.makeupWindowDays, new Date());
+  const makeup = historyOnly || trackOnly ? NO_MAKEUP : makeupWindowFor({ deadline: null }, { type, status, grade, dueDate, rewardOverride: null }, settings, today);
 
   const id = crypto.randomUUID();
   await context.env.DB

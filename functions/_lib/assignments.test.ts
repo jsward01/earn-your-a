@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ARCHIVE_ON_PAYOUT_WHERE, nextMakeupState, nextRewardHold, rewardOverrideError } from "./assignments";
+import { ARCHIVE_ON_PAYOUT_WHERE, makeupWindowFor, nextMakeupState, nextRewardHold, rewardOverrideError } from "./assignments";
 
-const NOW = new Date("2026-03-10T12:00:00Z"); // noon UTC: same calendar day in every timezone the app could run in
+const NOW = "2026-03-10"; // the family's local day
 const DAYS = 7;
 const open = (deadline: string | null) => ({ deadline });
 
@@ -20,8 +20,12 @@ describe("nextMakeupState — the 1-week makeup window", () => {
       expect(nextMakeupState(open(null), "graded", 50, 70, 1, NOW).deadline).toBe("2026-03-11");
     });
 
+    it("counts from the family's own day, so a 7-day window never shows 8 days (Dec 11 evening in Denver = Dec 12 UTC)", () => {
+      expect(nextMakeupState(open(null), "graded", 60, 70, DAYS, "2026-12-11").deadline).toBe("2026-12-18");
+    });
+
     it("rolls over month boundaries", () => {
-      expect(nextMakeupState(open(null), "graded", 0, 70, DAYS, new Date("2026-03-28T12:00:00Z")).deadline).toBe("2026-04-04");
+      expect(nextMakeupState(open(null), "graded", 0, 70, DAYS, "2026-03-28").deadline).toBe("2026-04-04");
     });
 
     it("69 opens a window but 70 does not (threshold is inclusive)", () => {
@@ -62,7 +66,7 @@ describe("nextMakeupState — the 1-week makeup window", () => {
 
   describe("the deadline is fixed once opened", () => {
     it("re-grading another failing score does not push the deadline out", () => {
-      const later = new Date("2026-03-14T12:00:00Z");
+      const later = "2026-03-14";
       expect(nextMakeupState(open("2026-03-17"), "graded", 40, 70, DAYS, later)).toEqual({ deadline: "2026-03-17", used: 0 });
     });
 
@@ -97,7 +101,7 @@ describe("nextMakeupState — the 1-week makeup window", () => {
   it("failing again after a pass opens a brand-new window (no lock-in tracking today)", () => {
     // Pass clears the deadline; a later failing edit therefore starts a fresh window from 'now'.
     const afterPass = nextMakeupState(open("2026-03-17"), "graded", 85, 70, DAYS, NOW);
-    const failedAgain = nextMakeupState(afterPass, "graded", 40, 70, DAYS, new Date("2026-03-12T12:00:00Z"));
+    const failedAgain = nextMakeupState(afterPass, "graded", 40, 70, DAYS, "2026-03-12");
     expect(failedAgain.deadline).toBe("2026-03-19");
   });
 
@@ -173,5 +177,51 @@ describe("rewardOverrideError", () => {
   });
   it("rejects non-numbers and huge amounts", () => {
     for (const v of ["5", NaN, Infinity, 10000.01, -20000, true]) expect(rewardOverrideError(v)).not.toBeNull();
+  });
+});
+
+describe("makeupWindowFor — the family's retake rules", () => {
+  const RULES = { passingThreshold: 70, makeupWindowDays: 7, retakeAssignments: true, retakeQuizzes: true, retakeTests: true, windowFromDue: false };
+  const item = (o: Partial<{ type: string; status: string; grade: number | null; dueDate: string; rewardOverride: number | null }> = {}) =>
+    ({ type: "quiz", status: "graded", grade: 50, dueDate: "2026-12-01", rewardOverride: null, ...o });
+  const TODAY = "2026-12-11";
+
+  it("defaults behave exactly like before: opens from today and stays put", () => {
+    expect(makeupWindowFor({ deadline: null }, item(), RULES, TODAY)).toEqual({ deadline: "2026-12-18", used: 0 });
+    expect(makeupWindowFor({ deadline: "2026-12-15" }, item(), RULES, TODAY)).toEqual({ deadline: "2026-12-15", used: 0 });
+  });
+
+  it("a kind of work switched off gets no window for a low grade", () => {
+    const off = { ...RULES, retakeAssignments: false };
+    expect(makeupWindowFor({ deadline: null }, item({ type: "assignment" }), off, TODAY).deadline).toBeNull();
+    expect(makeupWindowFor({ deadline: "2026-12-15" }, item({ type: "assignment" }), off, TODAY).deadline).toBeNull();
+    expect(makeupWindowFor({ deadline: null }, item({ type: "quiz" }), off, TODAY).deadline).toBe("2026-12-18");
+  });
+
+  it("missing work still gets its window even when low-grade retakes are off for its kind", () => {
+    const off = { ...RULES, retakeAssignments: false };
+    expect(makeupWindowFor({ deadline: null }, item({ type: "assignment", status: "missing", grade: null }), off, TODAY).deadline).toBe("2026-12-18");
+  });
+
+  it("from the due date: due date + N days, even when that's already over", () => {
+    const due = { ...RULES, windowFromDue: true };
+    expect(makeupWindowFor({ deadline: null }, item({ dueDate: "2026-12-07" }), due, TODAY).deadline).toBe("2026-12-14");
+    expect(makeupWindowFor({ deadline: null }, item({ dueDate: "2026-11-18" }), due, TODAY).deadline).toBe("2026-11-25");
+    // re-worked out from the due date, not kept
+    expect(makeupWindowFor({ deadline: "2026-12-19" }, item({ dueDate: "2026-12-07" }), due, TODAY).deadline).toBe("2026-12-14");
+  });
+
+  it("from the due date with retakes off: no new window, an open one keeps running", () => {
+    const due = { ...RULES, windowFromDue: true, makeupWindowDays: 0 };
+    expect(makeupWindowFor({ deadline: null }, item(), due, TODAY).deadline).toBeNull();
+    expect(makeupWindowFor({ deadline: "2026-12-15" }, item(), due, TODAY).deadline).toBe("2026-12-15");
+  });
+
+  it("a reward set by hand has no window", () => {
+    expect(makeupWindowFor({ deadline: "2026-12-16" }, item({ rewardOverride: -20 }), RULES, TODAY)).toEqual({ deadline: null, used: 0 });
+  });
+
+  it("a passing retake closes the window and marks it used", () => {
+    expect(makeupWindowFor({ deadline: "2026-12-15" }, item({ grade: 85 }), RULES, TODAY)).toEqual({ deadline: null, used: 1 });
   });
 });

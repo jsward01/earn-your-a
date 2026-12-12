@@ -1,6 +1,7 @@
+import { familyToday } from "../../_lib/familyDate";
 import type { Env } from "../../_lib/env";
 import { getSessionUser } from "../../_lib/session";
-import { ARCHIVED_MESSAGE, NO_MAKEUP, REWARD_HOLDS, rewardOverrideError, getAssignmentRow, nextMakeupState, nextRewardHold, holdNote, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
+import { ARCHIVED_MESSAGE, NO_MAKEUP, REWARD_HOLDS, rewardOverrideError, getAssignmentRow, makeupWindowFor, nextRewardHold, holdNote, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
 import { computeAssignmentReward, getBalance, getFullRewardSettings, syncAssignmentRewardTransaction, type RewardHold } from "../../_lib/rewards";
 import { affectsLedger, checkStudentDelete, checkStudentEdit, diffFields, fieldsFromRow, gradeError, isIsoDate, summarizeChanges, type Fields } from "../../_lib/assignmentEdits";
 import { deleteAssignmentWithHistory, getRecordedReward, recordHistory } from "../../_lib/history";
@@ -103,6 +104,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     ? wasTrackOnly
     : await isTrackOnlyClass(db, existing.student_id, after.subject);
   const holdBefore = existing.reward_hold ?? null;
+  const today = await familyToday(db, user.familyId);
   const rewardHold = nextRewardHold({
     current: holdBefore,
     before: { status: before.status, grade: before.grade, makeupDeadline: existing.makeup_deadline },
@@ -111,7 +113,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
     late: body.late,
     exempt: historyOnly || trackOnly,
     settings,
-    today: new Date().toISOString().slice(0, 10),
+    today,
   });
   const holdChanged = rewardHold !== holdBefore;
   const overrideBefore = existing.reward_override ?? null;
@@ -140,12 +142,13 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   if (new URL(context.request.url).searchParams.get("dryRun") === "1") return json(impact, 200);
   if (!changed && !holdChanged && !overrideChanged) return json(toAssignmentJson(existing), 200);
 
-  // Makeup windows only move when the outcome (status/grade) moves; a rename or new due date leaves them alone.
-  const outcomeChanged = !!(changes.status || changes.grade);
+  // The retake window is worked out again when the outcome (status/grade), the kind of work, the due date (it may count
+  // from it) or a hand-set reward changes; a rename or new class leaves it alone.
+  const windowInputsChanged = !!(changes.status || changes.grade || changes.type || changes.dueDate) || overrideChanged;
   const makeup = historyOnly || trackOnly
     ? NO_MAKEUP
-    : outcomeChanged
-    ? nextMakeupState({ deadline: existing.makeup_deadline }, after.status, after.grade, settings.passingThreshold, settings.makeupWindowDays, new Date())
+    : windowInputsChanged
+    ? makeupWindowFor({ deadline: existing.makeup_deadline }, { type: after.type, status: after.status, grade: after.grade, dueDate: after.dueDate, rewardOverride }, settings, today)
     : { deadline: existing.makeup_deadline, used: existing.makeup_used };
 
   await db

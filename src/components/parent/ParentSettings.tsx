@@ -329,14 +329,16 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
             ? <>
                 <NumberRow label="Retake window" hint="Time to retake missing or failed work." value={settings.makeupWindow} onChange={n => update("makeupWindow", n)} suffix="days" />
                 <div>
-                  <p className="text-sm font-medium text-gray-700">Window starts</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {([[true, "On the due date"], [false, "When it's graded"]] as const).map(([fromDue, label]) => (
-                      <button key={label} type="button" onClick={() => update("windowFromDue", fromDue)} aria-pressed={settings.windowFromDue === fromDue}
-                        className={`py-2 rounded-xl text-sm font-medium border ${settings.windowFromDue === fromDue ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-gray-600 border-gray-200"}`}>
-                        {label}
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium text-gray-700">Window starts</p>
+                    <div className="flex shrink-0 rounded-lg overflow-hidden border border-gray-200" role="group" aria-label="Retake window starts">
+                      {([[true, "Due date"], [false, "When graded"]] as const).map(([fromDue, label]) => (
+                        <button key={label} type="button" onClick={() => update("windowFromDue", fromDue)} aria-pressed={settings.windowFromDue === fromDue}
+                          className={`px-3 py-1 text-xs font-semibold ${settings.windowFromDue === fromDue ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-600"}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <p className="text-xs text-gray-400 mt-1">{settings.windowFromDue
                     ? `The ${settings.makeupWindow} days count from the due date, even if the grade is entered later. A grade entered after that has no retake.`

@@ -8,6 +8,8 @@ export interface SessionUser {
   name: string;
   email: string;
   isAdmin: boolean;
+  /** The family's owner: the only one who can make or remove admins (always an admin too). */
+  isOwner: boolean;
   /** Their own accent color; null = the role's default. */
   accent: string | null;
   /** Students: show the Class Averages / Progress cards on their Home page (their own choice, default on). */
@@ -48,6 +50,7 @@ interface SessionRow {
   name: string;
   email: string;
   is_admin: number;
+  is_owner: number;
   accent: string | null;
   show_class_averages: number | null;
   show_progress: number | null;
@@ -59,7 +62,7 @@ export async function getSessionUser(db: D1Database, request: Request): Promise<
 
   const row = await db
     .prepare(
-      `SELECT u.id, u.family_id, u.role, u.name, u.email, u.is_admin, u.accent, u.show_class_averages, u.show_progress
+      `SELECT u.id, u.family_id, u.role, u.name, u.email, u.is_admin, u.is_owner, u.accent, u.show_class_averages, u.show_progress
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id = ? AND s.expires_at > datetime('now')`,
     )
@@ -67,6 +70,6 @@ export async function getSessionUser(db: D1Database, request: Request): Promise<
     .first<SessionRow>();
 
   if (!row) return null;
-  return { id: row.id, familyId: row.family_id, role: row.role, name: row.name, email: row.email, isAdmin: !!row.is_admin, accent: row.accent ?? null,
+  return { id: row.id, familyId: row.family_id, role: row.role, name: row.name, email: row.email, isAdmin: !!row.is_admin || !!row.is_owner, isOwner: !!row.is_owner, accent: row.accent ?? null,
     showClassAverages: row.show_class_averages !== 0, showProgress: row.show_progress !== 0 };
 }

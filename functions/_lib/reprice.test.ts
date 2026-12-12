@@ -9,7 +9,7 @@ const RATES: FullRewardSettings = {
   assignmentPenalty: 0,
   quizPenalty: 10,
   testPenalty: 20,
-  penalizeMissing: false,
+  penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false,
   passingThreshold: 70,
   makeupWindowDays: 7,
   holdback: 20,

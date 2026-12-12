@@ -1,3 +1,5 @@
+import type { FullRewardSettings, RewardHold } from "./rewards";
+
 export interface AssignmentRow {
   id: string;
   family_id: string;
@@ -14,6 +16,10 @@ export interface AssignmentRow {
   history_only: number;
   /** 1 = in a class the parent set to Track only: recorded, priced at $0 (see migration 0016). */
   track_only: number;
+  /** Why a passing grade doesn't pay the normal reward (see RewardHold, migration 0023); NULL = normal pricing. */
+  reward_hold: RewardHold | null;
+  /** A parent's hand-set reward (migration 0024); NULL = priced by the rules. */
+  reward_override: number | null;
   /** SUM of the ledger rows tied to this assignment; NULL when it has none. Only present on rows read via ASSIGNMENT_SELECT. */
   recorded_reward?: number | null;
   /** The payout that settled (archived + locked) this item; NULL while it's still current. */
@@ -77,6 +83,8 @@ export function toAssignmentJson(row: AssignmentRow) {
     makeupUsed: row.makeup_used === 1,
     historyOnly: row.history_only === 1,
     trackOnly: row.track_only === 1,
+    rewardHold: row.reward_hold ?? null,
+    rewardOverride: row.reward_override ?? null,
     // What the ledger actually recorded for this item (null = nothing, i.e. $0). Cards show this for graded
     // work so they can't disagree with the money even after the family's reward settings change.
     recordedReward: row.recorded_reward ?? null,
@@ -87,6 +95,61 @@ export function toAssignmentJson(row: AssignmentRow) {
 }
 
 export const ASSIGNMENT_SELECT = `SELECT a.*, (SELECT SUM(t.amount) FROM reward_transactions t WHERE t.assignment_id = a.id) AS recorded_reward, (SELECT p.resolved_at FROM payout_requests p WHERE p.id = a.payout_id) AS paid_at FROM assignments a`;
+
+export const REWARD_HOLDS: readonly RewardHold[] = ["forfeit", "late_retake"];
+
+/**
+ * The reward hold an assignment has after an edit (or on creation, when `before` is null).
+ * - A parent's explicit choice in this request wins (`explicit`, including null = clear it).
+ * - History and Track only work keep whatever they had (they're never priced anyway).
+ * - strictRetakeWindow: a failing grade that becomes passing after its retake window closed → 'late_retake'.
+ * - missingForfeits: work that is, or just was, missing, or that the school marked Late → 'forfeit'.
+ * - Otherwise a hold, once set, stays (that's the point: turning the work in later doesn't undo it).
+ * `today` is a UTC YYYY-MM-DD, the same clock the makeup deadline is written in.
+ */
+export function nextRewardHold(opts: {
+  current: RewardHold | null;
+  before: { status: AssignmentRow["status"]; grade: number | null; makeupDeadline: string | null } | null;
+  after: { status: AssignmentRow["status"]; grade: number | null };
+  explicit?: RewardHold | null;
+  late?: boolean;
+  exempt: boolean;
+  settings: Pick<FullRewardSettings, "missingForfeits" | "strictRetakeWindow" | "passingThreshold">;
+  today: string;
+}): RewardHold | null {
+  const { current, before, after, settings } = opts;
+  if (opts.explicit !== undefined) return opts.explicit;
+  if (opts.exempt || current === "late_retake") return current;
+  const pass = settings.passingThreshold;
+  if (
+    settings.strictRetakeWindow && before && before.status === "graded" && before.grade !== null && before.grade < pass &&
+    before.makeupDeadline !== null && before.makeupDeadline < opts.today &&
+    after.status === "graded" && after.grade !== null && after.grade >= pass
+  ) {
+    return "late_retake";
+  }
+  if (current) return current;
+  if (settings.missingForfeits && (opts.late || after.status === "missing" || before?.status === "missing")) return "forfeit";
+  return null;
+}
+
+/** The change-history wording for a reward hold being set or cleared. */
+export function holdNote(hold: RewardHold | null): string {
+  if (hold === "forfeit") return "Reward forfeited (missing or late)";
+  if (hold === "late_retake") return "Retaken after the window closed, penalty stays";
+  return "Normal reward restored";
+}
+
+/** The largest hand-set reward either way (a typo guard, not a policy). */
+export const MAX_REWARD_OVERRIDE = 10000;
+
+/** null when fine, otherwise the message to send back. */
+export function rewardOverrideError(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isFinite(v)) return "rewardOverride must be a number or null";
+  if (Math.abs(v) > MAX_REWARD_OVERRIDE) return `rewardOverride must be between -${MAX_REWARD_OVERRIDE} and ${MAX_REWARD_OVERRIDE}`;
+  return null;
+}
 
 /** History and Track only work never open a makeup window (there's no penalty to win back). */
 export const NO_MAKEUP = { deadline: null, used: 0 } as const;

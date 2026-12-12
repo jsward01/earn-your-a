@@ -415,6 +415,39 @@ describe("near-duplicates, not-in-list, estimate", () => {
     expect(rows.map(r => estimateDelta(r, { ...RULES, penalizeMissing: true }))).toEqual([-10, 0]);
     expect(rows.map(r => estimateDelta(r, RULES))).toEqual([0, 0]);
   });
+
+  it("missing or Late work pays nothing when the family's forfeit switch is on", () => {
+    const rows = buildPlan(
+      list([
+        "Assignment", "HW 7", "Geometry -S1", "Late", "Score", "1/1",   // new, flagged Late, 100%
+        "Assignment", "HW 8", "Geometry -S1", "Score", "1/1",           // was missing in the app, now 100%
+        "Assignment", "HW 9", "Geometry -S1", "Score", "1/1",           // already forfeited by hand
+        "Assignment", "HW 10", "Geometry -S1", "Score", "1/1",          // normal
+      ]).items,
+      [
+        a({ id: "m", title: "HW 8", status: "missing", recordedReward: null }),
+        a({ id: "f", title: "HW 9", status: "graded", grade: 50, recordedReward: null, rewardHold: "forfeit" }),
+      ],
+    );
+    expect(rows.map(r => estimateDelta(r, { ...RULES, missingForfeits: true }))).toEqual([0, 0, 0, 3]);
+    // Off: only the hold already on HW 9 still counts.
+    expect(rows.map(r => estimateDelta(r, RULES))).toEqual([3, 3, 0, 3]);
+  });
+
+  it("a passing retake after the window closed keeps the penalty when retakes only count inside the window", () => {
+    const rows = buildPlan(
+      list(["Assignment", "Quiz 11", "Geometry -S1", "Score", "9/10"]).items,
+      [a({ id: "q", title: "Quiz 11", type: "quiz", status: "graded", grade: 50, recordedReward: -10, daysLeft: -2 })],
+    );
+    expect(rows.map(r => estimateDelta(r, { ...RULES, strictRetakeWindow: true }))).toEqual([0]);
+    expect(rows.map(r => estimateDelta(r, RULES))).toEqual([20]);
+    // Still inside the window: the retake counts either way.
+    const inside = buildPlan(
+      list(["Assignment", "Quiz 11", "Geometry -S1", "Score", "9/10"]).items,
+      [a({ id: "q", title: "Quiz 11", type: "quiz", status: "graded", grade: 50, recordedReward: -10, daysLeft: 3 })],
+    );
+    expect(inside.map(r => estimateDelta(r, { ...RULES, strictRetakeWindow: true }))).toEqual([20]);
+  });
 });
 
 describe("ignored items", () => {

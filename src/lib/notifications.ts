@@ -56,7 +56,7 @@ export function generateNotifications(
       notes.push({
         id: `makeup-${a.id}`, type: "makeup", read: a.daysLeft > 3, time: `${a.daysLeft} days left`,
         title: `Makeup Window: ${a.title}`,
-        body: `${isParent ? `${studentName} has` : "You have"} ${a.daysLeft} day${a.daysLeft !== 1 ? "s" : ""} left to retake this ${a.subject} ${a.type} and earn back ${formatAmount(rewardAmountFor(a.type, rules), rules, { short: true })}. Don't miss it!`,
+        body: `${isParent ? `${studentName} has` : "You have"} ${a.daysLeft} day${a.daysLeft !== 1 ? "s" : ""} left to ${a.status === "missing" ? "turn in" : "retake"} this ${a.subject} ${a.type}${a.rewardHold === "forfeit" ? ". It won't earn a reward now, but it still helps the grade." : ` and earn back ${formatAmount(rewardAmountFor(a.type, rules), rules, { short: true })}. Don't miss it!`}`,
         subject: a.subject,
       });
     }

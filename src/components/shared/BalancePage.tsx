@@ -12,6 +12,8 @@ interface BalancePageProps {
   summary: RewardSummary | null;
   /** Students see their grades but can't change them; parents can tap a current grade to edit it. */
   readOnly: boolean;
+  /** Admin parent only: ± Adjust (money by hand). */
+  canAdjust?: boolean;
   onBack: () => void;
   onEdit: (a: Assignment) => void;
   onAdd: () => void;
@@ -26,7 +28,7 @@ type Tab = "current" | "past" | "history" | "track";
 const byDueDesc = (a: Assignment, b: Assignment) => b.dueDate.localeCompare(a.dueDate);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function BalancePage({ assignments, summary, readOnly, onBack, onEdit, onAdd, onChanged, onDeleted }: BalancePageProps) {
+export function BalancePage({ assignments, summary, readOnly, canAdjust = false, onBack, onEdit, onAdd, onChanged, onDeleted }: BalancePageProps) {
   const rules = useRewardSettings();
   const fmt = useFormatAmount();
   const signed = (n: number) => fmt(n, { signed: true });
@@ -154,6 +156,10 @@ export function BalancePage({ assignments, summary, readOnly, onBack, onEdit, on
           <p className={`text-sm font-bold ${r.color}`}>{r.label}</p>
           <p className="text-xs text-gray-400">{a.status === "missing" ? "Missing" : a.grade !== null ? `${a.grade}%` : "—"}</p>
         </div>
+        {/* The whole row opens the editor; this just makes that obvious. A span, since the row itself is the button. */}
+        {editable && !readOnly && !selecting && (
+          <span className="shrink-0 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg">Edit</span>
+        )}
       </div>
     );
     if (checkable) {
@@ -187,7 +193,7 @@ export function BalancePage({ assignments, summary, readOnly, onBack, onEdit, on
         <button onClick={onBack} className="text-sm text-indigo-600 font-medium">‹ Back</button>
         {!readOnly && (
           <div className="flex gap-2">
-            <button onClick={() => setAdjusting(true)} className="text-sm bg-amber-50 text-amber-700 font-medium px-3 py-1.5 rounded-lg">± Adjust</button>
+            {canAdjust && <button onClick={() => setAdjusting(true)} className="text-sm bg-amber-50 text-amber-700 font-medium px-3 py-1.5 rounded-lg">± Adjust</button>}
             <button onClick={onAdd} className="text-sm bg-indigo-50 text-indigo-700 font-medium px-3 py-1.5 rounded-lg">+ Add graded work</button>
           </div>
         )}

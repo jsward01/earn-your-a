@@ -9,7 +9,7 @@ const HOUSE: FullRewardSettings = {
   assignmentPenalty: 0,
   quizPenalty: 10,
   testPenalty: 20,
-  penalizeMissing: false,
+  penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false,
   passingThreshold: 70,
   makeupWindowDays: 7,
   holdback: 20,
@@ -203,5 +203,35 @@ describe("computeAssignmentReward — history work (before the student's rewards
 
   it("the same work without the mark is priced normally", () => {
     expect(computeAssignmentReward({ ...graded("test", 0), historyOnly: false }, HOUSE)).toEqual({ amount: -20, reason: "T" });
+  });
+});
+
+describe("computeAssignmentReward — reward holds change only a passing grade", () => {
+  const S = HOUSE;
+  it("a forfeited assignment pays nothing when it passes, and a failing grade still costs its penalty", () => {
+    expect(computeAssignmentReward({ type: "assignment", status: "graded", grade: 100, title: "HW", rewardHold: "forfeit" }, S)).toBeNull();
+    expect(computeAssignmentReward({ type: "quiz", status: "graded", grade: 50, title: "Q", rewardHold: "forfeit" }, S)?.amount).toBe(-10);
+  });
+  it("a retake after the window keeps the penalty", () => {
+    expect(computeAssignmentReward({ type: "quiz", status: "graded", grade: 90, title: "Q", rewardHold: "late_retake" }, S)?.amount).toBe(-10);
+    expect(computeAssignmentReward({ type: "test", status: "graded", grade: 90, title: "T", rewardHold: "late_retake" }, S)?.amount).toBe(-20);
+    // A $0 assignment penalty: nothing either way.
+    expect(computeAssignmentReward({ type: "assignment", status: "graded", grade: 90, title: "A", rewardHold: "late_retake" }, S)).toBeNull();
+  });
+  it("no hold: the normal reward", () => {
+    expect(computeAssignmentReward({ type: "quiz", status: "graded", grade: 90, title: "Q", rewardHold: null }, S)?.amount).toBe(10);
+  });
+});
+
+describe("computeAssignmentReward — a parent's hand-set reward wins", () => {
+  it("overrides the grade, holds, history and Track only", () => {
+    expect(computeAssignmentReward({ type: "assignment", status: "graded", grade: 70, title: "A", rewardOverride: 5 }, HOUSE)?.amount).toBe(5);
+    expect(computeAssignmentReward({ type: "quiz", status: "graded", grade: 40, title: "Q", rewardOverride: -3.5 }, HOUSE)?.amount).toBe(-3.5);
+    expect(computeAssignmentReward({ type: "assignment", status: "graded", grade: 100, title: "A", rewardHold: "forfeit", rewardOverride: 2 }, HOUSE)?.amount).toBe(2);
+    expect(computeAssignmentReward({ type: "assignment", status: "missing", grade: null, title: "A", trackOnly: true, rewardOverride: 1 }, HOUSE)?.amount).toBe(1);
+  });
+  it("0 means no ledger entry; null means back to the rules", () => {
+    expect(computeAssignmentReward({ type: "test", status: "graded", grade: 95, title: "T", rewardOverride: 0 }, HOUSE)).toBeNull();
+    expect(computeAssignmentReward({ type: "test", status: "graded", grade: 95, title: "T", rewardOverride: null }, HOUSE)?.amount).toBe(20);
   });
 });

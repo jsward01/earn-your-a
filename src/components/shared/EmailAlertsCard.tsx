@@ -113,6 +113,7 @@ export function EmailAlertsCard({ isParent, studentName }: EmailAlertsCardProps)
         <div className="min-w-0">
           <p className="text-sm font-semibold text-gray-800">Email me alerts</p>
           <p className="text-xs text-gray-400">Only you see this address. Each person picks their own alerts.</p>
+          {isParent && <p className="text-xs text-gray-400">Security emails (a reward set by hand, a balance adjustment, or a parent's alert address changing) always go to every parent, at both their login email and this address, even with alerts off or during quiet hours.</p>}
         </div>
         <Switch on={settings.email} label="Email me alerts" accent={accent} onChange={email => update({ email })} />
       </div>

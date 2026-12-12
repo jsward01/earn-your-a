@@ -15,6 +15,7 @@ interface UserRow {
   email: string;
   password_hash: string;
   is_admin: number;
+  is_owner: number;
   accent: string | null;
   show_class_averages: number | null;
   show_progress: number | null;
@@ -39,7 +40,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   }
 
   const user = await context.env.DB.prepare(
-    "SELECT id, family_id, role, name, email, password_hash, is_admin, accent, show_class_averages, show_progress FROM users WHERE email = ?",
+    "SELECT id, family_id, role, name, email, password_hash, is_admin, is_owner, accent, show_class_averages, show_progress FROM users WHERE email = ?",
   )
     .bind(email)
     .first<UserRow>();
@@ -51,7 +52,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const session = await createSession(context.env.DB, user.id);
 
   return json(
-    { id: user.id, familyId: user.family_id, role: user.role, name: user.name, email: user.email, isAdmin: !!user.is_admin, accent: user.accent ?? null,
+    { id: user.id, familyId: user.family_id, role: user.role, name: user.name, email: user.email, isAdmin: !!user.is_admin || !!user.is_owner, isOwner: !!user.is_owner, accent: user.accent ?? null,
       showClassAverages: user.show_class_averages !== 0, showProgress: user.show_progress !== 0 },
     200,
     { "Set-Cookie": sessionCookieHeader(session.id, session.expiresAt) },

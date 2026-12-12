@@ -1,10 +1,11 @@
 import type { Env } from "../../_lib/env";
 import { getSessionUser } from "../../_lib/session";
-import { ARCHIVED_MESSAGE, NO_MAKEUP, getAssignmentRow, nextMakeupState, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
-import { computeAssignmentReward, getBalance, getFullRewardSettings, syncAssignmentRewardTransaction } from "../../_lib/rewards";
+import { ARCHIVED_MESSAGE, NO_MAKEUP, REWARD_HOLDS, rewardOverrideError, getAssignmentRow, nextMakeupState, nextRewardHold, holdNote, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
+import { computeAssignmentReward, getBalance, getFullRewardSettings, syncAssignmentRewardTransaction, type RewardHold } from "../../_lib/rewards";
 import { affectsLedger, checkStudentDelete, checkStudentEdit, diffFields, fieldsFromRow, gradeError, isIsoDate, summarizeChanges, type Fields } from "../../_lib/assignmentEdits";
 import { deleteAssignmentWithHistory, getRecordedReward, recordHistory } from "../../_lib/history";
 import { classKeyOf, isTrackOnlyClass } from "../../_lib/classSettings";
+import { sendSecurityAlert } from "../../_lib/securityAlerts";
 
 function json(data: unknown, status: number): Response {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -20,6 +21,12 @@ interface PatchBody {
   dueDate?: string;
   status?: string;
   grade?: number | null;
+  /** Parents only: the school marked it Late (forfeits the reward when the family's missingForfeits switch is on). */
+  late?: boolean;
+  /** Parents only: set or clear (null) this item's reward hold by hand. */
+  rewardHold?: RewardHold | null;
+  /** Parents only: a hand-set reward for this item (any amount); null = back to the rules. */
+  rewardOverride?: number | null;
 }
 
 /**
@@ -54,6 +61,15 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   if (user.role === "student") {
     const verdict = checkStudentEdit(existing.status, body);
     if (!verdict.ok) return json({ error: verdict.error }, 403);
+    if (body.late !== undefined || body.rewardHold !== undefined || body.rewardOverride !== undefined) return json({ error: "Only a parent can change how work is rewarded." }, 403);
+  }
+  const oErr = rewardOverrideError(body.rewardOverride);
+  if (oErr) return json({ error: oErr }, 400);
+  // Setting a reward by hand is the admin parent's call only (a borrowed login of another parent can't use it).
+  if (body.rewardOverride !== undefined && !user.isAdmin) return json({ error: "Only the admin parent can set a reward by hand." }, 403);
+  if (body.late !== undefined && typeof body.late !== "boolean") return json({ error: "late must be true or false" }, 400);
+  if (body.rewardHold !== undefined && body.rewardHold !== null && !REWARD_HOLDS.includes(body.rewardHold)) {
+    return json({ error: "Invalid rewardHold" }, 400);
   }
 
   const before = fieldsFromRow(existing);
@@ -86,15 +102,34 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   const trackOnly = classKeyOf(after.subject) === classKeyOf(before.subject)
     ? wasTrackOnly
     : await isTrackOnlyClass(db, existing.student_id, after.subject);
-  const relevant = affectsLedger(changes) || trackOnly !== wasTrackOnly;
-  const ledgerAfter = relevant ? (computeAssignmentReward({ ...after, historyOnly, trackOnly }, settings)?.amount ?? null) : ledgerBefore;
+  const holdBefore = existing.reward_hold ?? null;
+  const rewardHold = nextRewardHold({
+    current: holdBefore,
+    before: { status: before.status, grade: before.grade, makeupDeadline: existing.makeup_deadline },
+    after,
+    explicit: body.rewardHold,
+    late: body.late,
+    exempt: historyOnly || trackOnly,
+    settings,
+    today: new Date().toISOString().slice(0, 10),
+  });
+  const holdChanged = rewardHold !== holdBefore;
+  const overrideBefore = existing.reward_override ?? null;
+  const rewardOverride = body.rewardOverride === undefined ? overrideBefore : body.rewardOverride === null ? null : Math.round(body.rewardOverride * 100) / 100;
+  const overrideChanged = rewardOverride !== overrideBefore;
+  const relevant = affectsLedger(changes) || trackOnly !== wasTrackOnly || holdChanged || overrideChanged;
+  const ledgerAfter = relevant ? (computeAssignmentReward({ ...after, historyOnly, trackOnly, rewardHold, rewardOverride }, settings)?.amount ?? null) : ledgerBefore;
   const delta = (ledgerAfter ?? 0) - (ledgerBefore ?? 0);
   const balanceBefore = await getBalance(db, existing.student_id);
   const trackNote = trackOnly === wasTrackOnly ? "" : trackOnly ? " (Track only class, no reward)" : " (class pays rewards)";
+  const holdText = holdChanged ? holdNote(rewardHold) : "";
+  const overrideText = !overrideChanged ? "" : rewardOverride === null ? "Reward back to the rules" : `Reward set by hand to ${rewardOverride < 0 ? "-" : ""}$${Math.abs(rewardOverride)}`;
   const impact = {
-    changed,
+    changed: changed || holdChanged || overrideChanged,
     changes,
-    summary: summarizeChanges(changes) + trackNote,
+    summary: [summarizeChanges(changes) + trackNote, holdText, overrideText].filter(Boolean).join(" · "),
+    rewardHold,
+    rewardOverride,
     ledgerBefore,
     ledgerAfter,
     delta,
@@ -103,7 +138,7 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
   };
 
   if (new URL(context.request.url).searchParams.get("dryRun") === "1") return json(impact, 200);
-  if (!changed) return json(toAssignmentJson(existing), 200);
+  if (!changed && !holdChanged && !overrideChanged) return json(toAssignmentJson(existing), 200);
 
   // Makeup windows only move when the outcome (status/grade) moves; a rename or new due date leaves them alone.
   const outcomeChanged = !!(changes.status || changes.grade);
@@ -115,21 +150,32 @@ export const onRequestPatch: PagesFunction<Env> = async (context) => {
 
   await db
     .prepare(
-      `UPDATE assignments SET title = ?, subject = ?, type = ?, due_date = ?, status = ?, grade = ?, makeup_deadline = ?, makeup_used = ?, track_only = ?, updated_at = datetime('now')
+      `UPDATE assignments SET title = ?, subject = ?, type = ?, due_date = ?, status = ?, grade = ?, makeup_deadline = ?, makeup_used = ?, track_only = ?, reward_hold = ?, reward_override = ?, updated_at = datetime('now')
        WHERE id = ?`,
     )
-    .bind(after.title, after.subject, after.type, after.dueDate, after.status, after.grade, makeup.deadline, makeup.used, trackOnly ? 1 : 0, id)
+    .bind(after.title, after.subject, after.type, after.dueDate, after.status, after.grade, makeup.deadline, makeup.used, trackOnly ? 1 : 0, rewardHold, rewardOverride, id)
     .run();
 
   if (relevant) {
     await syncAssignmentRewardTransaction(
       db,
       { assignmentId: id, familyId: user.familyId, studentId: existing.student_id },
-      { type: after.type as AssignmentRow["type"], status: after.status as AssignmentRow["status"], grade: after.grade, title: after.title, historyOnly, trackOnly },
+      { type: after.type as AssignmentRow["type"], status: after.status as AssignmentRow["status"], grade: after.grade, title: after.title, historyOnly, trackOnly, rewardHold, rewardOverride },
       settings,
     );
   } else if (changes.title) {
     await db.prepare("UPDATE reward_transactions SET reason = ? WHERE assignment_id = ?").bind(after.title, id).run();
+  }
+
+  if (overrideChanged) {
+    // Every parent hears about a hand-set reward right away (see securityAlerts.ts), whatever their alert settings.
+    const student = await db.prepare("SELECT name FROM users WHERE id = ?").bind(existing.student_id).first<{ name: string }>();
+    context.waitUntil(
+      sendSecurityAlert(db, context.env.RESEND_API_KEY, user.familyId, when => ({
+        kind: "reward_override", actorName: user.name, studentName: student?.name ?? "your student", title: after.title,
+        before: ledgerBefore, after: rewardOverride === null ? ledgerAfter : rewardOverride, when,
+      })),
+    );
   }
 
   await recordHistory(db, {

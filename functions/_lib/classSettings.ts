@@ -1,5 +1,5 @@
 import { classKey } from "../../src/lib/import/normalize";
-import { computeAssignmentReward, type FullRewardSettings } from "./rewards";
+import { computeAssignmentReward, type FullRewardSettings, type RewardHold } from "./rewards";
 
 /**
  * What a parent chose for one of a student's classes (stored in `excluded_classes`; no row = "pays"):
@@ -40,6 +40,10 @@ export interface ClassWork {
   grade: number | null;
   historyOnly: boolean;
   trackOnly: boolean;
+  /** Its reward hold (see RewardHold): a passing grade pays nothing, or keeps the penalty. */
+  rewardHold?: RewardHold | null;
+  /** A parent's hand-set reward: kept as-is by recalculations. */
+  rewardOverride?: number | null;
   /** Sum of its ledger rows (null = none). */
   recorded: number | null;
 }
@@ -72,18 +76,18 @@ export function planClassChange(work: ClassWork[], classKey: string, trackOnly: 
 export async function loadUnpaidWork(db: D1Database, studentId: string): Promise<ClassWork[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.id, a.subject, a.title, a.type, a.status, a.grade, a.history_only, a.track_only,
+      `SELECT a.id, a.subject, a.title, a.type, a.status, a.grade, a.history_only, a.track_only, a.reward_hold, a.reward_override,
               (SELECT SUM(t.amount) FROM reward_transactions t WHERE t.assignment_id = a.id) AS recorded
        FROM assignments a WHERE a.student_id = ? AND a.payout_id IS NULL`,
     )
     .bind(studentId)
     .all<{
       id: string; subject: string; title: string; type: ClassWork["type"]; status: ClassWork["status"]; grade: number | null;
-      history_only: number; track_only: number; recorded: number | null;
+      history_only: number; track_only: number; reward_hold: RewardHold | null; reward_override: number | null; recorded: number | null;
     }>();
   return results.map(r => ({
     id: r.id, subject: r.subject, title: r.title, type: r.type, status: r.status, grade: r.grade,
-    historyOnly: r.history_only === 1, trackOnly: r.track_only === 1, recorded: r.recorded,
+    historyOnly: r.history_only === 1, trackOnly: r.track_only === 1, rewardHold: r.reward_hold ?? null, rewardOverride: r.reward_override ?? null, recorded: r.recorded,
   }));
 }
 

@@ -1,4 +1,4 @@
-import type { Assignment, AssignmentType } from "../../types";
+import type { Assignment, AssignmentType, RewardHold } from "../../types";
 import { classKey, importKey, normalize } from "./normalize";
 import type { ImportedItem } from "./types";
 import { penaltyAmountFor, rewardAmountFor, type RewardRules } from "../rewards";
@@ -152,9 +152,29 @@ export function notInList(rows: PlanRow[], assignments: Assignment[]): Assignmen
   return assignments.filter(a => a.status !== "pending" && !seen.has(a.id));
 }
 
+/**
+ * The reward hold a row would end up with once saved — the browser's copy of the server's nextRewardHold
+ * (functions/_lib/assignments.ts), for the estimate only; the server decides for real on save.
+ */
+export function importHold(r: PlanRow, rules: RewardRules): RewardHold | null {
+  const ex = r.existing;
+  const pass = rules.passingThreshold;
+  if (ex?.rewardHold === "late_retake") return "late_retake";
+  if (
+    rules.strictRetakeWindow && ex && ex.status === "graded" && ex.grade !== null && ex.grade < pass && ex.daysLeft !== null && ex.daysLeft < 0 &&
+    r.item.status === "graded" && r.item.grade !== null && r.item.grade >= pass
+  ) {
+    return "late_retake";
+  }
+  if (ex?.rewardHold) return ex.rewardHold;
+  if (rules.missingForfeits && (r.item.flags.includes("late") || r.item.status === "missing" || ex?.status === "missing")) return "forfeit";
+  return null;
+}
+
 /** What a row would add to the balance, priced at today's rates (the server does the real pricing on save). */
 export function estimateDelta(r: PlanRow, rules: RewardRules): number {
   if (r.kind === "excluded" || r.kind === "ignored") return 0;
+  const hold = importHold(r, rules);
   const after =
     r.history || r.trackOnly || r.existing?.historyOnly || r.existing?.trackOnly
       ? 0
@@ -163,7 +183,7 @@ export function estimateDelta(r: PlanRow, rules: RewardRules): number {
       : r.item.status !== "graded" || r.item.grade === null
         ? 0
         : r.item.grade >= rules.passingThreshold
-        ? rewardAmountFor(r.type, rules)
+        ? hold === "forfeit" ? 0 : hold === "late_retake" ? -penaltyAmountFor(r.type, rules) : rewardAmountFor(r.type, rules)
         : -penaltyAmountFor(r.type, rules);
   return after - (r.existing?.recordedReward ?? 0);
 }

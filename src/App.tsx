@@ -252,6 +252,7 @@ export default function App() {
             assignments={assignments}
             summary={summary}
             readOnly={!isParent}
+            canAdjust={isParent && user.isAdmin}
             onBack={() => setView("dashboard")}
             onEdit={a => setEditor({ assignment: a })}
             onAdd={() => setEditor({ assignment: null })}
@@ -280,6 +281,7 @@ export default function App() {
           onSaved={handleAssignmentSaved}
           onDeleted={handleAssignmentDeleted}
           subjects={subjectOptions(assignments)}
+          canSetReward={user.isAdmin}
         />
       )}
     </div>

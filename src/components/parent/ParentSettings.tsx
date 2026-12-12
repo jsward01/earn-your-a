@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AuthUser, RewardSettings } from "../../types";
-import { addAccount, fetchFamilyAccounts, fetchRewardSettings, resetUserPassword, saveRewardSettings, setRewardsStart, setStudentEmailAlerts, setStudentMessaging, type FamilyAccount, type PasswordResetResult } from "../../lib/api";
+import { addAccount, fetchFamilyAccounts, fetchRewardSettings, resetUserPassword, saveRewardSettings, setRewardsStart, setParentAdmin, setStudentEmailAlerts, setStudentMessaging, type FamilyAccount, type PasswordResetResult } from "../../lib/api";
 import { formatDay } from "../../lib/dates";
 import { ChangePasswordCard } from "../shared/ChangePasswordCard";
 import { AppearanceCard } from "../shared/AppearanceCard";
@@ -185,6 +185,25 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
     setSaved(false);
   }
 
+  const [adminSaving, setAdminSaving] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<{ id: string; message: string } | null>(null);
+  const [confirmAdmin, setConfirmAdmin] = useState<{ id: string; name: string; admin: boolean } | null>(null);
+
+  async function handleSetAdmin(id: string, admin: boolean) {
+    setAdminSaving(id);
+    setAdminError(null);
+    try {
+      await setParentAdmin(id, admin);
+      setConfirmAdmin(null);
+      loadAccounts();
+    } catch (err) {
+      setAdminError({ id, message: err instanceof Error ? err.message : "Couldn't save" });
+      setConfirmAdmin(null);
+    } finally {
+      setAdminSaving(null);
+    }
+  }
+
   function loadAccounts() {
     fetchFamilyAccounts().then(setAccounts).catch(err => console.error("Failed to load accounts", err));
   }
@@ -324,6 +343,19 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
             hint={settings.penalizeMissing ? "Missing work costs the same as a failing grade of its type." : "Off: missing work earns nothing but costs nothing."}
             on={settings.penalizeMissing} onChange={on => update("penalizeMissing", on)} />
           {settings.penalizeMissing && <p className="text-xs text-gray-400">Applies to work marked missing from now on; anything already marked missing isn't charged after the fact.</p>}
+          <SwitchRow label="Missing or late work forfeits its reward"
+            hint={settings.missingForfeits
+              ? "Once work is missing (or the school marks it Late), turning it in helps the grade but pays nothing."
+              : "Off: missing work that's turned in and passes still earns the reward."}
+            on={settings.missingForfeits} onChange={on => update("missingForfeits", on)} />
+          {settings.missingForfeits && <p className="text-xs text-gray-400">Also covers work that's missing right now. You can give one assignment its reward back from its edit screen.</p>}
+          {settings.makeupWindow > 0 && (
+            <SwitchRow label="Retakes only count inside the window"
+              hint={settings.strictRetakeWindow
+                ? "A passing retake after the retake window closed keeps the penalty."
+                : "Off: a passing retake reverses the penalty whenever it's entered (until the work is paid out)."}
+              on={settings.strictRetakeWindow} onChange={on => update("strictRetakeWindow", on)} />
+          )}
         </div>
 
       <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 space-y-3">
@@ -386,7 +418,8 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
               <p className="text-sm font-semibold text-gray-700 border-b border-gray-100 pb-1">{col.title}</p>
               {col.people.length === 0 && <p className="text-xs text-gray-400">{col.empty}</p>}
               {col.people.map(a => {
-                const canReset = a.id !== user.id && (a.role === "student" || user.isAdmin);
+                // Students: any parent. Parents: admins only, never the owner, and only the owner resets another admin.
+                const canReset = a.id !== user.id && (a.role === "student" || (user.isAdmin && !a.isOwner && (!a.isAdmin || !!user.isOwner)));
                 return (
                   <div key={a.id} className="flex items-start gap-3">
                     {/* Students pick their own picture on their Profile page (Oct 21, 2026). */}
@@ -398,7 +431,7 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-700">
                         {a.name}
-                        {a.isAdmin && <span className="ml-1 text-xs bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full font-semibold">Admin</span>}
+                        {a.isAdmin && <span className="ml-1 text-xs bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full font-semibold">{a.isOwner ? "Owner" : "Admin"}</span>}
                       </p>
                       <p className="text-xs text-gray-400 truncate">{a.email}</p>
                       {a.role === "student" && (
@@ -424,6 +457,15 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
                               className="text-indigo-600 font-medium">Change</button>
                           </p>
                         )
+                      )}
+                      {a.role === "parent" && user.isOwner && !a.isOwner && (
+                        <div className="mt-1.5">
+                          <button onClick={() => setConfirmAdmin({ id: a.id, name: a.name, admin: !a.isAdmin })} disabled={adminSaving === a.id}
+                            className="text-xs text-indigo-600 font-medium disabled:opacity-40">
+                            {a.isAdmin ? "Remove admin" : "Make admin"}
+                          </button>
+                          {adminError?.id === a.id && <p className="text-xs text-red-500">{adminError.message}</p>}
+                        </div>
                       )}
                       {a.role === "student" && (
                         <div className="mt-1.5 flex items-center justify-between gap-3">
@@ -517,6 +559,29 @@ export function ParentSettings({ user, onAccentSaved, onStudentsChanged, onSetti
           onClose={() => setAskReprice(false)}
           onApplied={() => { setRepriceNote("✓ Recalculated. The new amounts show on the Balance page."); onRewardsRecalculated(); }}
         />
+      )}
+
+      {confirmAdmin && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white w-full max-w-md max-h-full overflow-y-auto rounded-3xl p-6 space-y-4">
+            <h2 className="text-lg font-bold text-gray-800">
+              {confirmAdmin.admin ? `Make ${confirmAdmin.name} an admin?` : `Remove ${confirmAdmin.name}'s admin access?`}
+            </h2>
+            <p className="text-sm text-gray-600">
+              {confirmAdmin.admin
+                ? "Admins can set rewards by hand, add balance adjustments, add parent and student accounts, and reset passwords of parents who aren't admins. Only you, the owner, can make or remove admins, and nobody can reset your password."
+                : "They keep their parent account but lose the admin abilities."}
+            </p>
+            <p className="text-xs text-gray-400">Every parent gets an email about this change.</p>
+            <div className="flex gap-2">
+              <button onClick={() => handleSetAdmin(confirmAdmin.id, confirmAdmin.admin)} disabled={adminSaving !== null}
+                className="flex-1 bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-semibold disabled:opacity-40">
+                {adminSaving ? "Saving…" : confirmAdmin.admin ? "Make admin" : "Remove admin"}
+              </button>
+              <button onClick={() => setConfirmAdmin(null)} className="flex-1 bg-white text-gray-600 py-2.5 rounded-xl text-sm border border-gray-200">Cancel</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {resetResult && (

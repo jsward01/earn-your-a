@@ -1,5 +1,6 @@
 import type { Env } from "../_lib/env";
 import { getSessionUser } from "../_lib/session";
+import { sendSecurityAlert } from "../_lib/securityAlerts";
 import {
   defaultEmailAlertSettings,
   fromRow,
@@ -48,6 +49,10 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
   const settings = validateEmailAlertSettings(body);
   if ("error" in settings) return json(settings, 400);
   const quiet = quietHoursToRow(settings);
+  // A parent's alert address is part of how they'd notice misuse, so a change to it tells every parent (and the old address).
+  const previous = user.role === "parent"
+    ? await context.env.DB.prepare("SELECT email_addr FROM notification_settings WHERE user_id = ?").bind(user.id).first<{ email_addr: string | null }>()
+    : null;
 
   await context.env.DB
     .prepare(
@@ -71,6 +76,19 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
       quiet.quiet_end,
     )
     .run();
+
+  const before = previous?.email_addr?.trim().toLowerCase() || null;
+  const after = settings.emailAddr?.trim().toLowerCase() || null;
+  // Only a change from a saved address counts: saving one for the first time isn't hiding anything.
+  if (user.role === "parent" && previous && before !== after && before !== null) {
+    context.waitUntil(
+      sendSecurityAlert(
+        context.env.DB, context.env.RESEND_API_KEY, user.familyId,
+        when => ({ kind: "alert_address", actorName: user.name, before, after, when }),
+        [{ userId: user.id, address: before }],
+      ),
+    );
+  }
 
   return json({ ...settings, allowedByParent: await allowedByParent(context.env.DB, user) }, 200);
 };

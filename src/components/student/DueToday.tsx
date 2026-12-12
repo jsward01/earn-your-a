@@ -127,10 +127,12 @@ export function DueToday({ assignments, onOpen, onAdd, onShowAll, showClassAvera
   const retakes = groups.fixIt.filter(a => a.status !== "missing");
 
   const worth = (a: Assignment) => {
+    // Missing (or late) work under "forfeits its reward": turning it in still helps the grade, it just pays nothing.
+    if (a.rewardHold === "forfeit") return "No reward · helps your grade";
     const n = potentialReward(a, rules);
     return n === null ? "Tracking only" : fmt(n, { signed: true, short: true });
   };
-  const worthColor = (a: Assignment) => (a.trackOnly ? "text-gray-500" : "text-green-600");
+  const worthColor = (a: Assignment) => (a.trackOnly || a.rewardHold === "forfeit" ? "text-gray-500" : "text-green-600");
   /** Quizzes and tests can cost money below passing; say so on the row. */
   const riskChip = (a: Assignment) => {
     if (a.trackOnly) return null;
@@ -195,7 +197,7 @@ export function DueToday({ assignments, onOpen, onAdd, onShowAll, showClassAvera
                 chip={<span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${getDaysLeftColor(left)}`}>⏱ {left}d to turn in</span>}
                 right={<>
                   <p className="text-xs text-orange-600 font-semibold">Turn it in</p>
-                  <p className={`text-sm font-bold mt-0.5 ${a.trackOnly ? "text-gray-500" : "text-orange-600"}`}>{worth(a)}</p>
+                  <p className={`text-sm font-bold mt-0.5 ${a.trackOnly || a.rewardHold === "forfeit" ? "text-gray-500" : "text-orange-600"}`}>{worth(a)}</p>
                 </>} />
               : <Row key={a.id} a={a} onOpen={onOpen} rowColor="border-red-400 bg-red-50"
                 right={<>

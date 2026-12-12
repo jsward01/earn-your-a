@@ -13,6 +13,8 @@ export interface AssignmentApiRow {
   makeupUsed: boolean;
   historyOnly?: boolean;
   trackOnly?: boolean;
+  rewardHold?: Assignment["rewardHold"];
+  rewardOverride?: number | null;
   recordedReward: number | null;
   payoutId: string | null;
   paidAt: string | null;
@@ -34,6 +36,8 @@ export function fromApiRow(row: AssignmentApiRow): Assignment {
     paidAt: row.paidAt ?? null,
     historyOnly: row.historyOnly ?? false,
     trackOnly: row.trackOnly ?? false,
+    rewardHold: row.rewardHold ?? null,
+    rewardOverride: row.rewardOverride ?? null,
   };
 }
 

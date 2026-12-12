@@ -9,6 +9,8 @@ export const DEFAULT_REWARD_SETTINGS: RewardSettings = {
   quizPenalty: 10,
   testPenalty: 20,
   penalizeMissing: false,
+  missingForfeits: false,
+  strictRetakeWindow: false,
   passingThreshold: 70,
   makeupWindow: 7,
   holdback: 20,
@@ -26,7 +28,7 @@ export type RewardFormat = Pick<RewardSettings, "rewardType" | "customUnit">;
 /** What an item pays and what counts as passing, plus how to write the amount. */
 export type RewardRules = Pick<
   RewardSettings,
-  "assignmentReward" | "quizReward" | "testReward" | "assignmentPenalty" | "quizPenalty" | "testPenalty" | "penalizeMissing" | "passingThreshold" | "rewardType" | "customUnit"
+  "assignmentReward" | "quizReward" | "testReward" | "assignmentPenalty" | "quizPenalty" | "testPenalty" | "penalizeMissing" | "missingForfeits" | "strictRetakeWindow" | "passingThreshold" | "rewardType" | "customUnit"
 >;
 
 export const HOUSE_RULES: RewardRules = {
@@ -37,6 +39,8 @@ export const HOUSE_RULES: RewardRules = {
   quizPenalty: DEFAULT_REWARD_SETTINGS.quizPenalty,
   testPenalty: DEFAULT_REWARD_SETTINGS.testPenalty,
   penalizeMissing: DEFAULT_REWARD_SETTINGS.penalizeMissing,
+  missingForfeits: DEFAULT_REWARD_SETTINGS.missingForfeits,
+  strictRetakeWindow: DEFAULT_REWARD_SETTINGS.strictRetakeWindow,
   passingThreshold: DEFAULT_REWARD_SETTINGS.passingThreshold,
   rewardType: DEFAULT_REWARD_SETTINGS.rewardType,
   customUnit: DEFAULT_REWARD_SETTINGS.customUnit,
@@ -86,9 +90,20 @@ export function formatAmount(amount: number, fmt: RewardFormat, opts: FormatOpti
   return `${sign}${num} ${unitWord(fmt, abs)}`;
 }
 
-/** What ungraded work could earn: null for history and Track only work, which never earn anything. */
-export function potentialReward(a: Pick<Assignment, "type" | "historyOnly" | "trackOnly">, rules: RewardRules): number | null {
-  return a.historyOnly || a.trackOnly ? null : rewardAmountFor(a.type, rules);
+/**
+ * What ungraded work could earn: null for history and Track only work, which never earn anything; 0 for work whose
+ * reward is forfeited (it was missing or late); minus the penalty for a retake that came after its window closed.
+ */
+export function potentialReward(a: Pick<Assignment, "type" | "historyOnly" | "trackOnly" | "rewardHold">, rules: RewardRules): number | null {
+  if (a.historyOnly || a.trackOnly) return null;
+  if (a.rewardHold === "forfeit") return 0;
+  if (a.rewardHold === "late_retake") return -penaltyAmountFor(a.type, rules);
+  return rewardAmountFor(a.type, rules);
+}
+
+/** A short reason for a reward hold, for labels ("" when there is none). */
+export function holdLabel(a: Pick<Assignment, "rewardHold">): string {
+  return a.rewardHold === "forfeit" ? "No reward (was missing or late)" : a.rewardHold === "late_retake" ? "Retaken too late" : "";
 }
 
 /**
@@ -99,6 +114,7 @@ export function potentialReward(a: Pick<Assignment, "type" | "historyOnly" | "tr
  *   $0 penalty, i.e. they simply earn nothing.
  * - Missing work earns nothing and costs nothing, unless the family turned on penalizeMissing: then it costs the same as
  *   a failing grade of its type.
+ * - A reward hold changes only a passing grade: "forfeit" pays nothing, "late_retake" keeps the penalty.
  *
  * Graded items that carry `recordedReward` (everything from the API) use that instead of the rules below; the rules
  * still drive previews and anything not yet recorded.
@@ -108,6 +124,12 @@ export function potentialReward(a: Pick<Assignment, "type" | "historyOnly" | "tr
  */
 export function getRewardStatus(a: Assignment, rules: RewardRules = HOUSE_RULES): RewardStatus {
   const { type, status, grade, daysLeft } = a;
+  // A parent's hand-set amount wins over every rule (matches the server).
+  if (a.rewardOverride !== undefined && a.rewardOverride !== null) {
+    const amount = a.recordedReward !== undefined ? a.recordedReward ?? 0 : a.rewardOverride;
+    const text = amount === 0 ? formatAmount(0, rules) : formatAmount(amount, rules, { signed: true });
+    return { earned: amount, label: `${text} · set by parent`, color: amount > 0 ? "text-green-500" : amount < 0 ? "text-red-500" : "text-gray-400" };
+  }
   const passed = grade !== null && grade >= rules.passingThreshold;
   const gain = (n: number) => formatAmount(n, rules, { signed: true });
   const makeup = (n: number) => (daysLeft !== null && daysLeft > 0 ? `${formatAmount(n, rules)} (Makeup Available)` : formatAmount(n, rules));
@@ -133,6 +155,13 @@ export function getRewardStatus(a: Assignment, rules: RewardRules = HOUSE_RULES)
     return { earned: 0, label: "Missing", color: "text-red-500" };
   }
   if (status === "pending") return { earned: null, label: "Pending", color: "text-gray-400" };
+
+  // A passing grade under a reward hold: the reason goes on the label so "$0" or a penalty on a passing grade makes sense.
+  const held = passed ? holdLabel(a) : "";
+  if (held) {
+    const amount = a.recordedReward !== undefined ? a.recordedReward ?? 0 : potentialReward(a, rules) ?? 0;
+    return { earned: amount, label: amount === 0 ? held : `${formatAmount(amount, rules)} · ${held}`, color: amount < 0 ? "text-red-500" : "text-gray-400" };
+  }
 
   // Graded work shows what the ledger actually recorded, so a card can never disagree with the reward it earned —
   // even after the family changes its reward amounts or pass mark (the ledger is history; it isn't re-priced).

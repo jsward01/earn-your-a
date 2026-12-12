@@ -28,7 +28,7 @@ const RULE_SETS: [string, Rules][] = [
 ];
 
 const BASE: FullRewardSettings = {
-  assignmentReward: 3, quizReward: 10, testReward: 20, assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false, passingThreshold: 70, makeupWindowDays: 7,
+  assignmentReward: 3, quizReward: 10, testReward: 20, assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70, makeupWindowDays: 7,
   holdback: 20, holdbackType: "amount", rewardType: "money", payoutSchedule: "request",
 };
 
@@ -39,29 +39,44 @@ describe.each(RULE_SETS)("browser rules match the server's ledger rules — %s",
   const settings: FullRewardSettings = { ...BASE, ...rules };
 
   it.each(types.flatMap(type => grades.map(grade => [type, grade] as const)))("%s @ %s%%", (type, grade) => {
-    const shown = getRewardStatus(make({ type, grade }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "" }).earned;
+    const shown = getRewardStatus(make({ type, grade }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
     const ledger = computeAssignmentReward({ type, status: "graded", grade, title: "T" }, settings)?.amount ?? 0; // no entry == $0
     // `+ 0` normalizes -0 (a "-$0" penalty with a $0 test amount) so it compares equal to 0.
     expect((shown ?? 0) + 0).toBe(ledger + 0);
   });
 
   it.each(types.flatMap(type => [0, 69, 70, 100].map(grade => [type, grade] as const)))("history %s at %d percent pays nothing", (type, grade) => {
-    const shown = getRewardStatus(make({ type, grade, historyOnly: true }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "" }).earned;
+    const shown = getRewardStatus(make({ type, grade, historyOnly: true }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
     const ledger = computeAssignmentReward({ type, status: "graded", grade, title: "T", historyOnly: true }, settings)?.amount ?? 0;
     expect((shown ?? 0) + 0).toBe(ledger + 0);
   });
 
   it.each(types.flatMap(type => [0, 69, 70, 100].map(grade => [type, grade] as const)))("Track only %s at %d percent pays nothing", (type, grade) => {
-    const shown = getRewardStatus(make({ type, grade, trackOnly: true }), { ...rules, penalizeMissing: true, rewardType: "money", customUnit: "" }).earned;
+    const shown = getRewardStatus(make({ type, grade, trackOnly: true }), { ...rules, penalizeMissing: true, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
     const ledger = computeAssignmentReward({ type, status: "graded", grade, title: "T", trackOnly: true }, { ...settings, penalizeMissing: true })?.amount ?? 0;
     expect((shown ?? 0) + 0).toBe(ledger + 0);
-    const missing = getRewardStatus(make({ type, status: "missing", grade: null, trackOnly: true }), { ...rules, penalizeMissing: true, rewardType: "money", customUnit: "" }).earned;
+    const missing = getRewardStatus(make({ type, status: "missing", grade: null, trackOnly: true }), { ...rules, penalizeMissing: true, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
     expect(missing).toBe(0);
   });
 
   it.each(types.flatMap(type => [false, true].map(penalizeMissing => [type, penalizeMissing] as const)))("%s: missing agrees (missing penalty %s)", (type, penalizeMissing) => {
-    const shown = getRewardStatus(make({ type, status: "missing", grade: null }), { ...rules, penalizeMissing, rewardType: "money", customUnit: "" }).earned;
+    const shown = getRewardStatus(make({ type, status: "missing", grade: null }), { ...rules, penalizeMissing, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
     const ledger = computeAssignmentReward({ type, status: "missing", grade: null, title: "T" }, { ...settings, penalizeMissing })?.amount ?? 0;
+    expect((shown ?? 0) + 0).toBe(ledger + 0);
+  });
+
+  it.each(types.flatMap(type => [0, 69, 70, 100].flatMap(grade => (["forfeit", "late_retake"] as const).map(hold => [type, grade, hold] as const))))(
+    "%s at %d percent with a %s hold agrees",
+    (type, grade, rewardHold) => {
+      const shown = getRewardStatus(make({ type, grade, rewardHold }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "", missingForfeits: true, strictRetakeWindow: true }).earned;
+      const ledger = computeAssignmentReward({ type, status: "graded", grade, title: "T", rewardHold }, settings)?.amount ?? 0;
+      expect((shown ?? 0) + 0).toBe(ledger + 0);
+    },
+  );
+
+  it.each(types.flatMap(type => [-4, 0, 7.5].map(rewardOverride => [type, rewardOverride] as const)))("%s with a hand-set %d agrees", (type, rewardOverride) => {
+    const shown = getRewardStatus(make({ type, grade: 50, rewardOverride }), { ...rules, penalizeMissing: false, rewardType: "money", customUnit: "", missingForfeits: false, strictRetakeWindow: false }).earned;
+    const ledger = computeAssignmentReward({ type, status: "graded", grade: 50, title: "T", rewardOverride }, settings)?.amount ?? 0;
     expect((shown ?? 0) + 0).toBe(ledger + 0);
   });
 });

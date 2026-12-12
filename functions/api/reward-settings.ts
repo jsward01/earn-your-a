@@ -17,6 +17,8 @@ interface RewardSettingsRow {
   quiz_penalty: number;
   test_penalty: number;
   missing_penalty: number;
+  missing_forfeits: number;
+  strict_retake_window: number;
   passing_threshold: number;
   makeup_window_days: number;
   holdback: number;
@@ -38,6 +40,10 @@ interface RewardSettingsBody {
   testPenalty: number;
   /** Missing work costs the same as a failing grade of its type. */
   penalizeMissing: boolean;
+  /** Work that was ever missing (or marked Late) pays nothing when turned in. */
+  missingForfeits: boolean;
+  /** A passing retake after the retake window closed keeps the penalty. */
+  strictRetakeWindow: boolean;
   passingThreshold: number;
   /** Days to retake missing or failing work; 0 = retakes are off. */
   makeupWindow: number;
@@ -60,6 +66,8 @@ const DEFAULT_SETTINGS: RewardSettingsBody = {
   quizPenalty: 10,
   testPenalty: 20,
   penalizeMissing: false,
+  missingForfeits: false,
+  strictRetakeWindow: false,
   passingThreshold: 70,
   makeupWindow: 7,
   holdback: 20,
@@ -80,6 +88,8 @@ function toBody(row: RewardSettingsRow): RewardSettingsBody {
     quizPenalty: row.quiz_penalty,
     testPenalty: row.test_penalty,
     penalizeMissing: !!row.missing_penalty,
+    missingForfeits: !!row.missing_forfeits,
+    strictRetakeWindow: !!row.strict_retake_window,
     passingThreshold: row.passing_threshold,
     makeupWindow: row.makeup_window_days,
     holdback: row.holdback,
@@ -98,7 +108,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
   const row = await context.env.DB
     .prepare(
-      `SELECT assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, passing_threshold, makeup_window_days, holdback, holdback_type, reward_type, excellence_bonus, streak_bonus, payout_schedule, custom_unit
+      `SELECT assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, missing_forfeits, strict_retake_window, passing_threshold, makeup_window_days, holdback, holdback_type, reward_type, excellence_bonus, streak_bonus, payout_schedule, custom_unit
        FROM reward_settings WHERE family_id = ?`,
     )
     .bind(user.familyId)
@@ -138,14 +148,16 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
   // The quiz reward and the three penalties are newer than the original settings screen. A stale page that omits
   // them must not silently reset them, so fall back to what the family already has (or the defaults).
   const current = await context.env.DB
-    .prepare("SELECT quiz_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty FROM reward_settings WHERE family_id = ?")
+    .prepare("SELECT quiz_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, missing_forfeits, strict_retake_window FROM reward_settings WHERE family_id = ?")
     .bind(user.familyId)
-    .first<{ quiz_reward: number; assignment_penalty: number; quiz_penalty: number; test_penalty: number; missing_penalty: number }>();
+    .first<{ quiz_reward: number; assignment_penalty: number; quiz_penalty: number; test_penalty: number; missing_penalty: number; missing_forfeits: number; strict_retake_window: number }>();
   const quizReward = body.quizReward ?? current?.quiz_reward ?? DEFAULT_SETTINGS.quizReward;
   const assignmentPenalty = body.assignmentPenalty ?? current?.assignment_penalty ?? DEFAULT_SETTINGS.assignmentPenalty;
   const quizPenalty = body.quizPenalty ?? current?.quiz_penalty ?? DEFAULT_SETTINGS.quizPenalty;
   const testPenalty = body.testPenalty ?? current?.test_penalty ?? DEFAULT_SETTINGS.testPenalty;
   const penalizeMissing = body.penalizeMissing ?? (current ? !!current.missing_penalty : DEFAULT_SETTINGS.penalizeMissing);
+  const missingForfeits = body.missingForfeits ?? (current ? !!current.missing_forfeits : DEFAULT_SETTINGS.missingForfeits);
+  const strictRetakeWindow = body.strictRetakeWindow ?? (current ? !!current.strict_retake_window : DEFAULT_SETTINGS.strictRetakeWindow);
 
   if (
     !isFiniteNonNegative(assignmentReward) ||
@@ -158,6 +170,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
     typeof passingThreshold !== "number" || !Number.isFinite(passingThreshold) || passingThreshold < 0 || passingThreshold > 100 ||
     typeof makeupWindow !== "number" || !Number.isInteger(makeupWindow) || makeupWindow < 0 ||
     typeof penalizeMissing !== "boolean" ||
+    typeof missingForfeits !== "boolean" ||
+    typeof strictRetakeWindow !== "boolean" ||
     !rewardType || !REWARD_TYPES.includes(rewardType) ||
     !payoutSchedule || !PAYOUT_SCHEDULES.includes(payoutSchedule) ||
     typeof excellenceBonus !== "boolean" ||
@@ -181,8 +195,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
 
   await context.env.DB
     .prepare(
-      `INSERT INTO reward_settings (family_id, assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, passing_threshold, makeup_window_days, holdback, holdback_type, reward_type, excellence_bonus, streak_bonus, payout_schedule, custom_unit, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO reward_settings (family_id, assignment_reward, quiz_reward, test_reward, assignment_penalty, quiz_penalty, test_penalty, missing_penalty, missing_forfeits, strict_retake_window, passing_threshold, makeup_window_days, holdback, holdback_type, reward_type, excellence_bonus, streak_bonus, payout_schedule, custom_unit, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(family_id) DO UPDATE SET
          assignment_reward = excluded.assignment_reward,
          quiz_reward = excluded.quiz_reward,
@@ -191,6 +205,8 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
          quiz_penalty = excluded.quiz_penalty,
          test_penalty = excluded.test_penalty,
          missing_penalty = excluded.missing_penalty,
+         missing_forfeits = excluded.missing_forfeits,
+         strict_retake_window = excluded.strict_retake_window,
          passing_threshold = excluded.passing_threshold,
          makeup_window_days = excluded.makeup_window_days,
          holdback = excluded.holdback,
@@ -203,13 +219,25 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
          updated_at = datetime('now')`,
     )
     .bind(
-      user.familyId, assignmentReward, quizReward, testReward, assignmentPenalty, quizPenalty, testPenalty, penalizeMissing ? 1 : 0, passingThreshold, makeupWindow, holdback, holdbackType,
+      user.familyId, assignmentReward, quizReward, testReward, assignmentPenalty, quizPenalty, testPenalty, penalizeMissing ? 1 : 0, missingForfeits ? 1 : 0, strictRetakeWindow ? 1 : 0, passingThreshold, makeupWindow, holdback, holdbackType,
       rewardType, excellenceBonus ? 1 : 0, streakBonus ? 1 : 0, payoutSchedule, customUnit,
     )
     .run();
 
+  // Turning "missing work forfeits its reward" on covers work that is missing right now, too (it's what the parent
+  // means: turning it in from here on shouldn't pay). Its ledger doesn't move: a hold only changes a passing grade.
+  if (missingForfeits && !current?.missing_forfeits) {
+    await context.env.DB
+      .prepare(
+        `UPDATE assignments SET reward_hold = 'forfeit', updated_at = datetime('now')
+         WHERE family_id = ? AND status = 'missing' AND reward_hold IS NULL AND payout_id IS NULL AND history_only = 0 AND track_only = 0`,
+      )
+      .bind(user.familyId)
+      .run();
+  }
+
   return json(
-    { assignmentReward, quizReward, testReward, assignmentPenalty, quizPenalty, testPenalty, penalizeMissing, passingThreshold, makeupWindow, holdback, holdbackType, rewardType, excellenceBonus, streakBonus, payoutSchedule, customUnit },
+    { assignmentReward, quizReward, testReward, assignmentPenalty, quizPenalty, testPenalty, penalizeMissing, missingForfeits, strictRetakeWindow, passingThreshold, makeupWindow, holdback, holdbackType, rewardType, excellenceBonus, streakBonus, payoutSchedule, customUnit },
     200,
   );
 };

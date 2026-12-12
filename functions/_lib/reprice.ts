@@ -1,4 +1,4 @@
-import { computeAssignmentReward, type FullRewardSettings } from "./rewards";
+import { computeAssignmentReward, type FullRewardSettings, type RewardHold } from "./rewards";
 import { isIsoDate } from "./assignmentEdits";
 
 /** One assignment as the recalculation sees it: its current state plus what the ledger recorded for it. */
@@ -11,6 +11,10 @@ export interface RepriceAssignment {
   grade: number | null;
   historyOnly: boolean;
   trackOnly: boolean;
+  /** Its reward hold (see RewardHold): a passing grade pays nothing, or keeps the penalty. */
+  rewardHold?: RewardHold | null;
+  /** A parent's hand-set reward: kept as-is by recalculations. */
+  rewardOverride?: number | null;
   /** Settled by a payout: locked, so a change becomes a catch-up entry instead of a re-priced row. */
   paid: boolean;
   /** Sum of the ledger rows tied to it (null = none, i.e. $0). */
@@ -110,14 +114,14 @@ export function parseFromDate(value: unknown): { from: string | null } | { error
 export async function loadRepriceAssignments(db: D1Database, familyId: string, from: string | null): Promise<RepriceAssignment[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.id, a.student_id, a.title, a.type, a.status, a.grade, a.history_only, a.track_only, a.payout_id,
+      `SELECT a.id, a.student_id, a.title, a.type, a.status, a.grade, a.history_only, a.track_only, a.reward_hold, a.reward_override, a.payout_id,
               (SELECT SUM(t.amount) FROM reward_transactions t WHERE t.assignment_id = a.id) AS recorded
        FROM assignments a WHERE a.family_id = ? AND (? IS NULL OR a.due_date >= ?)`,
     )
     .bind(familyId, from, from)
     .all<{
       id: string; student_id: string; title: string; type: RepriceAssignment["type"]; status: RepriceAssignment["status"];
-      grade: number | null; history_only: number; track_only: number; payout_id: string | null; recorded: number | null;
+      grade: number | null; history_only: number; track_only: number; reward_hold: RewardHold | null; reward_override: number | null; payout_id: string | null; recorded: number | null;
     }>();
   return results.map(r => ({
     id: r.id,
@@ -128,6 +132,7 @@ export async function loadRepriceAssignments(db: D1Database, familyId: string, f
     grade: r.grade,
     historyOnly: r.history_only === 1,
     trackOnly: r.track_only === 1,
+    rewardHold: r.reward_hold ?? null, rewardOverride: r.reward_override ?? null,
     paid: r.payout_id !== null,
     recorded: r.recorded,
   }));

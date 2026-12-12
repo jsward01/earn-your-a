@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARCHIVE_ON_PAYOUT_WHERE, nextMakeupState } from "./assignments";
+import { ARCHIVE_ON_PAYOUT_WHERE, nextMakeupState, nextRewardHold, rewardOverrideError } from "./assignments";
 
 const NOW = new Date("2026-03-10T12:00:00Z"); // noon UTC: same calendar day in every timezone the app could run in
 const DAYS = 7;
@@ -109,5 +109,69 @@ describe("nextMakeupState — the 1-week makeup window", () => {
 describe("ARCHIVE_ON_PAYOUT_WHERE", () => {
   it("never sweeps history work into a payout", () => {
     expect(ARCHIVE_ON_PAYOUT_WHERE).toContain("history_only = 0");
+  });
+});
+
+describe("nextRewardHold — missing work forfeits, retakes only count inside the window", () => {
+  const ON = { missingForfeits: true, strictRetakeWindow: true, passingThreshold: 70 };
+  const OFF = { missingForfeits: false, strictRetakeWindow: false, passingThreshold: 70 };
+  const TODAY = "2026-03-10";
+  const base = { current: null, exempt: false, today: TODAY } as const;
+  const graded = (grade: number) => ({ status: "graded" as const, grade });
+  const failedWith = (makeupDeadline: string | null) => ({ status: "graded" as const, grade: 50, makeupDeadline });
+
+  it("marking work missing forfeits it (switch on), and nothing happens with the switch off", () => {
+    const before = { status: "pending" as const, grade: null, makeupDeadline: null };
+    expect(nextRewardHold({ ...base, before, after: { status: "missing", grade: null }, settings: ON })).toBe("forfeit");
+    expect(nextRewardHold({ ...base, before, after: { status: "missing", grade: null }, settings: OFF })).toBeNull();
+  });
+
+  it("turning in missing work keeps the forfeit, even if it had none yet (missing before the switch went on)", () => {
+    const before = { status: "missing" as const, grade: null, makeupDeadline: "2026-03-12" };
+    expect(nextRewardHold({ ...base, current: "forfeit", before, after: graded(100), settings: ON })).toBe("forfeit");
+    expect(nextRewardHold({ ...base, before, after: graded(100), settings: ON })).toBe("forfeit");
+    // A hold, once set, stays even after the switch is turned off.
+    expect(nextRewardHold({ ...base, current: "forfeit", before, after: graded(100), settings: OFF })).toBe("forfeit");
+  });
+
+  it("a school Late flag forfeits on creation or edit", () => {
+    expect(nextRewardHold({ ...base, before: null, after: graded(95), late: true, settings: ON })).toBe("forfeit");
+    expect(nextRewardHold({ ...base, before: null, after: graded(95), late: true, settings: OFF })).toBeNull();
+    expect(nextRewardHold({ ...base, before: null, after: graded(95), settings: ON })).toBeNull();
+  });
+
+  it("a passing retake after the window closed keeps the penalty", () => {
+    expect(nextRewardHold({ ...base, before: failedWith("2026-03-09"), after: graded(85), settings: ON })).toBe("late_retake");
+    // On the last day of the window it still counts.
+    expect(nextRewardHold({ ...base, before: failedWith("2026-03-10"), after: graded(85), settings: ON })).toBeNull();
+    expect(nextRewardHold({ ...base, before: failedWith("2026-03-09"), after: graded(85), settings: OFF })).toBeNull();
+    // A late retake that still fails changes nothing (the penalty is there anyway).
+    expect(nextRewardHold({ ...base, before: failedWith("2026-03-09"), after: graded(60), settings: ON })).toBeNull();
+    // No window ever opened (retakes off): a correction, not a retake.
+    expect(nextRewardHold({ ...base, before: failedWith(null), after: graded(85), settings: ON })).toBeNull();
+  });
+
+  it("a late retake outranks a forfeit", () => {
+    expect(nextRewardHold({ ...base, current: "forfeit", before: failedWith("2026-03-01"), after: graded(85), settings: ON })).toBe("late_retake");
+  });
+
+  it("a parent's explicit choice wins, including clearing it", () => {
+    const before = { status: "missing" as const, grade: null, makeupDeadline: "2026-03-12" };
+    expect(nextRewardHold({ ...base, current: "forfeit", before, after: graded(100), explicit: null, settings: ON })).toBeNull();
+    expect(nextRewardHold({ ...base, before: null, after: graded(100), explicit: "forfeit", settings: OFF })).toBe("forfeit");
+  });
+
+  it("history and Track only work keep what they had", () => {
+    const before = { status: "pending" as const, grade: null, makeupDeadline: null };
+    expect(nextRewardHold({ ...base, exempt: true, before, after: { status: "missing", grade: null }, settings: ON })).toBeNull();
+  });
+});
+
+describe("rewardOverrideError", () => {
+  it("accepts any amount within the typo guard, and null/undefined", () => {
+    for (const v of [null, undefined, 0, 5, -5, 2.5, 10000, -10000]) expect(rewardOverrideError(v)).toBeNull();
+  });
+  it("rejects non-numbers and huge amounts", () => {
+    for (const v of ["5", NaN, Infinity, 10000.01, -20000, true]) expect(rewardOverrideError(v)).not.toBeNull();
   });
 });

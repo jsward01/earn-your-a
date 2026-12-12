@@ -20,7 +20,14 @@ export interface Assignment {
   historyOnly?: boolean;
   /** In a class the parent set to Track only: recorded (grades, averages) but never earns or costs anything. */
   trackOnly?: boolean;
+  /** Why a passing grade doesn't pay the normal reward: "forfeit" (was missing or late) pays nothing,
+   *  "late_retake" (retaken after the window closed) keeps the penalty. null/absent = normal pricing. */
+  rewardHold?: RewardHold | null;
+  /** A parent's hand-set reward for this item; null/absent = priced by the rules. */
+  rewardOverride?: number | null;
 }
+
+export type RewardHold = "forfeit" | "late_retake";
 
 export interface RewardStatus {
   earned: number | null;
@@ -86,6 +93,8 @@ export interface AuthUser {
   name: string;
   email: string;
   isAdmin: boolean;
+  /** The family's owner: the only one who can make or remove admins. */
+  isOwner?: boolean;
   /** Their own accent color (src/lib/accent.ts); null = the role's default. */
   accent?: string | null;
   /** Students: show the Class Averages / Progress cards on their Home page (their own choice; missing = shown). */
@@ -120,6 +129,10 @@ export interface RewardSettings {
   testPenalty: number;
   /** Missing work costs the same as a failing grade of its type (off = it just earns nothing). */
   penalizeMissing: boolean;
+  /** Work that was ever missing (or marked Late) pays nothing when turned in; a failing grade still costs its penalty. */
+  missingForfeits: boolean;
+  /** A passing retake after the retake window closed keeps the penalty. */
+  strictRetakeWindow: boolean;
   passingThreshold: number;
   /** Days to retake missing or failing work; 0 = retakes are off. */
   makeupWindow: number;

@@ -62,6 +62,12 @@ export interface AssignmentInput {
   /** Parents only — the server refuses these from a student. */
   status?: Assignment["status"];
   grade?: number | null;
+  /** Parents only: the school marked it Late (forfeits the reward when "Missing or late work forfeits" is on). */
+  late?: boolean;
+  /** Parents only: set or clear (null) the reward hold by hand. Leave it out to let the rules decide. */
+  rewardHold?: Assignment["rewardHold"];
+  /** Parents only, existing work: a hand-set reward (any amount); null = back to the rules. */
+  rewardOverride?: number | null;
 }
 
 export async function fetchAssignments(): Promise<Assignment[]> {
@@ -93,6 +99,9 @@ export async function updateAssignment(id: string, input: Partial<AssignmentInpu
 export interface AssignmentImpact {
   changed: boolean;
   summary: string;
+  /** The reward hold the item would have after saving. */
+  rewardHold?: Assignment["rewardHold"];
+  rewardOverride?: number | null;
   ledgerBefore: number | null;
   ledgerAfter: number | null;
   delta: number;
@@ -333,6 +342,7 @@ export interface FamilyAccount {
   role: "parent" | "student";
   email: string;
   isAdmin: boolean;
+  isOwner?: boolean;
   avatar: string | null;
   /** Students only: when rewards started (null = not set yet). */
   rewardsStartDate?: string | null;
@@ -481,6 +491,16 @@ export async function setStudentEmailAlerts(studentId: string, allowed: boolean)
     body: JSON.stringify({ allowed }),
   });
   return ((await parseJsonOrThrow(res)) as { emailAlertsAllowed: boolean }).emailAlertsAllowed;
+}
+
+/** Admin-only: make another parent an admin, or take it away (409 if it would leave the family with no admin). */
+export async function setParentAdmin(userId: string, admin: boolean): Promise<boolean> {
+  const res = await fetch(`/api/users/${userId}/admin`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ admin }),
+  });
+  return ((await parseJsonOrThrow(res)) as { isAdmin: boolean }).isAdmin;
 }
 
 /** Parent-only: turn messaging on or off for a student. */

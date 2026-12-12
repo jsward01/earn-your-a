@@ -220,14 +220,14 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function render(subject: string, greeting: string, sections: Section[]): Email {
+export function render(subject: string, greeting: string, sections: Section[], footer: string = FOOTER): Email {
   const text = [
     greeting,
     "",
     ...sections.flatMap(s => [s.heading, ...s.lines.map(l => `- ${l}`), ""]),
     `Open Earn Your A: ${APP_URL}`,
     "",
-    FOOTER,
+    footer,
   ].join("\n");
 
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f5f7;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937">
@@ -241,7 +241,7 @@ ${sections
   .join("\n")}
 <p style="margin:24px 0 0"><a href="${APP_URL}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px">Open Earn Your A</a></p>
 </div>
-<p style="max-width:520px;margin:12px auto 0;font-size:12px;color:#6b7280">${escapeHtml(FOOTER)}</p>
+<p style="max-width:520px;margin:12px auto 0;font-size:12px;color:#6b7280">${escapeHtml(footer)}</p>
 </body></html>`;
 
   return { subject, text, html };

@@ -107,7 +107,7 @@ describe("rewardAmountFor", () => {
   it("HOUSE_RULES are exactly the agreed rules: $3 assignment / $10 quiz / $20 test, penalties $0 / $10 / $20, 70% to pass", () => {
     expect(HOUSE_RULES).toEqual({
       assignmentReward: 3, quizReward: 10, testReward: 20,
-      assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false,
+      assignmentPenalty: 0, quizPenalty: 10, testPenalty: 20, penalizeMissing: false, missingForfeits: false, strictRetakeWindow: false,
       passingThreshold: 70, rewardType: "money", customUnit: "",
     });
     expect(DEFAULT_REWARD_SETTINGS).toMatchObject(HOUSE_RULES);

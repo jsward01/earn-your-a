@@ -1,9 +1,9 @@
 import type { Env } from "../../_lib/env";
 import { getSessionUser } from "../../_lib/session";
-import { ASSIGNMENT_SELECT, NO_MAKEUP, getAssignmentRow, isBeforeRewardsStart, nextMakeupState, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
+import { ASSIGNMENT_SELECT, NO_MAKEUP, REWARD_HOLDS, getAssignmentRow, holdNote, isBeforeRewardsStart, nextMakeupState, nextRewardHold, toAssignmentJson, type AssignmentRow } from "../../_lib/assignments";
 import { checkStudentCreate, gradeError, isIsoDate } from "../../_lib/assignmentEdits";
 import { recordHistory } from "../../_lib/history";
-import { getFullRewardSettings, syncAssignmentRewardTransaction } from "../../_lib/rewards";
+import { getFullRewardSettings, syncAssignmentRewardTransaction, type RewardHold } from "../../_lib/rewards";
 import { isTrackOnlyClass } from "../../_lib/classSettings";
 import { resolveStudentId } from "../../_lib/students";
 
@@ -36,6 +36,10 @@ interface CreateBody {
   dueDate?: string;
   status?: string;
   grade?: number | null;
+  /** Parents only: the school marked it Late (forfeits the reward when the family's missingForfeits switch is on). */
+  late?: boolean;
+  /** Parents only: start with this reward hold (null = none, whatever the rules say). */
+  rewardHold?: RewardHold | null;
 }
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -53,6 +57,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   if (user.role === "student") {
     const verdict = checkStudentCreate(body);
     if (!verdict.ok) return json({ error: verdict.error }, 403);
+    if (body.late !== undefined || body.rewardHold !== undefined) return json({ error: "Only a parent can change how work is rewarded." }, 403);
+  }
+  if (body.late !== undefined && typeof body.late !== "boolean") return json({ error: "late must be true or false" }, 400);
+  if (body.rewardHold !== undefined && body.rewardHold !== null && !REWARD_HOLDS.includes(body.rewardHold)) {
+    return json({ error: "Invalid rewardHold" }, 400);
   }
 
   const title = body.title?.trim();
@@ -80,21 +89,31 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const historyOnly = await isBeforeRewardsStart(context.env.DB, studentId, dueDate);
   // A class the parent set to Track only: recorded and graded, never priced (changes with the class setting).
   const trackOnly = await isTrackOnlyClass(context.env.DB, studentId, subject);
+  const rewardHold = nextRewardHold({
+    current: null,
+    before: null,
+    after: { status: status as AssignmentRow["status"], grade },
+    explicit: body.rewardHold,
+    late: body.late,
+    exempt: historyOnly || trackOnly,
+    settings,
+    today: new Date().toISOString().slice(0, 10),
+  });
   const makeup = historyOnly || trackOnly ? NO_MAKEUP : nextMakeupState({ deadline: null }, status, grade, settings.passingThreshold, settings.makeupWindowDays, new Date());
 
   const id = crypto.randomUUID();
   await context.env.DB
     .prepare(
-      `INSERT INTO assignments (id, family_id, student_id, title, subject, type, due_date, status, grade, makeup_deadline, makeup_used, history_only, track_only)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO assignments (id, family_id, student_id, title, subject, type, due_date, status, grade, makeup_deadline, makeup_used, history_only, track_only, reward_hold)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, user.familyId, studentId, title, subject, type, dueDate, status, grade, makeup.deadline, makeup.used, historyOnly ? 1 : 0, trackOnly ? 1 : 0)
+    .bind(id, user.familyId, studentId, title, subject, type, dueDate, status, grade, makeup.deadline, makeup.used, historyOnly ? 1 : 0, trackOnly ? 1 : 0, rewardHold)
     .run();
 
   await syncAssignmentRewardTransaction(
     context.env.DB,
     { assignmentId: id, familyId: user.familyId, studentId },
-    { type: type as AssignmentRow["type"], status: status as AssignmentRow["status"], grade, title, historyOnly, trackOnly },
+    { type: type as AssignmentRow["type"], status: status as AssignmentRow["status"], grade, title, historyOnly, trackOnly, rewardHold },
     settings,
   );
 
@@ -105,7 +124,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     studentId,
     actorId: user.id,
     action: "create",
-    summary: `Added "${title}" (${type}, due ${dueDate})${status === "graded" ? `, graded ${grade}%` : status === "missing" ? ", marked missing" : ""}${historyOnly ? " — before rewards started, no reward" : trackOnly ? " — Track only class, no reward" : ""}`,
+    summary: `Added "${title}" (${type}, due ${dueDate})${status === "graded" ? `, graded ${grade}%` : status === "missing" ? ", marked missing" : ""}${historyOnly ? " — before rewards started, no reward" : trackOnly ? " — Track only class, no reward" : ""}${rewardHold ? ` — ${holdNote(rewardHold)}` : ""}`,
     ledgerBefore: null,
     ledgerAfter: row.recorded_reward ?? null,
   });

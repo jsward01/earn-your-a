@@ -265,7 +265,8 @@ export function ImportModal({ assignments, studentName, studentId, rewardsStartD
     let saved = 0;
     // One at a time: each save re-prices that item and writes its history, exactly like entering it by hand.
     for (const r of selected) {
-      const fields = { status: r.item.status, grade: r.item.status === "graded" ? r.item.grade : null, type: r.type };
+      // A "Late" flag from the school forfeits the reward when the family has that switch on (the server decides).
+      const fields = { status: r.item.status, grade: r.item.status === "graded" ? r.item.grade : null, type: r.type, ...(r.item.flags.includes("late") ? { late: true } : {}) };
       try {
         if (r.existing) await updateAssignment(r.existing.id, fields);
         else await createAssignment({ title: r.item.title, subject: r.item.className, dueDate: r.item.date ?? today(), ...fields });

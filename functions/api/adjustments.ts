@@ -1,5 +1,6 @@
 import type { Env } from "../_lib/env";
 import { getSessionUser } from "../_lib/session";
+import { sendSecurityAlert } from "../_lib/securityAlerts";
 import { resolveStudentId } from "../_lib/students";
 import { getBalance } from "../_lib/rewards";
 import { validateAdjustment } from "../_lib/adjustments";
@@ -49,6 +50,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const user = await getSessionUser(context.env.DB, context.request);
   if (!user) return json({ error: "Not authenticated" }, 401);
   if (user.role !== "parent") return json({ error: "Only a parent can add an adjustment" }, 403);
+  // Money by hand is the admin parent's call only (a borrowed login of another parent can't use it).
+  if (!user.isAdmin) return json({ error: "Only the admin parent can add an adjustment" }, 403);
 
   const resolved = await resolveStudentId(context.env.DB, user, context.request);
   if ("error" in resolved) return json({ error: resolved.error }, resolved.status);
@@ -74,5 +77,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
   const row = await context.env.DB.prepare(`${SELECT} AND t.id = ?`).bind(id).first<AdjustmentRow>();
   const balance = await getBalance(context.env.DB, studentId);
+  // Every parent hears about it right away (see securityAlerts.ts), whatever their alert settings.
+  const student = await context.env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(studentId).first<{ name: string }>();
+  context.waitUntil(
+    sendSecurityAlert(context.env.DB, context.env.RESEND_API_KEY, user.familyId, when => ({
+      kind: "adjustment", actorName: user.name, studentName: student?.name ?? "your student", amount: input.amount, reason: input.reason, balance, when,
+    })),
+  );
   return json({ adjustment: toJson(row!), balance }, 201);
 };

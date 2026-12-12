@@ -365,7 +365,7 @@ Commit `97975d5` ("Wire rewards/payouts to D1, add real branding, add password r
 
 ## Immediate Next Step
 
-**Where we left off (Nov 12, 2026 session: student Home redesign, see Done). Everything is LIVE on earnyoura.com** (last code deploy `e80f0a1`, asset `index-C1ZtcG0W.js`); all migrations through `0022` are applied to remote D1; alerts Worker version `c7c6297b…` (message emails); 857 tests pass. Only CLAUDE.md commits may be unpushed (check `git log origin/main..HEAD`). The session-by-session notes below run oldest → newest; START HERE is the current to-do.
+**Where we left off (Dec 11, 2026 session: missing/late forfeits, strict retake window, hand-set rewards + Edit buttons, security emails, family owner; see Done). Everything is LIVE on earnyoura.com** (last code deploy `a54125e`, asset `index-BWzGWn0v.js`); all migrations through `0025` are applied to remote D1; alerts Worker version `c7c6297b…` (unchanged); 1115 tests pass. **Jonathan confirmed Dec 11:** everything works and he received all the security email notifications. The late rule (known gap #2 / Not started #4 and #6) is now settled by the forfeit switch. Only CLAUDE.md commits may be unpushed (check `git log origin/main..HEAD`). The session-by-session notes below run oldest → newest; START HERE is the current to-do.
 
 **Shipped Oct 5 (details in "Done"):**
 1. **Adjustment entries:** ± Adjust on the Balance page (migration 0010).
